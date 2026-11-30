@@ -32,6 +32,15 @@ MAXREG="${MAX_TPOT_REGRESSION_PCT:-15}"
 RES="${BENCH_RESULTS:-/home/ubuntu/bench-results}"
 SUDO() { if sudo -n true 2>/dev/null; then sudo -n "$@"; else echo "password" | sudo -S "$@"; fi; }
 
+# Release the card when we are done. The container is kept (next run restarts it
+# in seconds) but it must not stay up: on 2026-11-30 the leftover `rvocs-bench`
+# held 28.1/34.2 GiB for 44h and made the next run's model-verify fail with OOM.
+BENCH_TEARDOWN() {
+  [ "${BENCH_KEEP_RUNNING:-0}" = "1" ] && return 0
+  SUDO docker stop "$NAME" >/dev/null 2>&1 || true
+}
+trap BENCH_TEARDOWN EXIT
+
 mkdir -p "$RES"
 echo "[quick-bench] concurrency=$C image=$IMG model=$MDIR"
 

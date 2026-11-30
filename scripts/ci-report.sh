@@ -58,20 +58,35 @@ for j in jobs:
                 f"<td><details><summary>steps</summary><ul>{steps}</ul></details></td></tr>")
 
 # stage summaries: both artifact roots (ART_ROOT/<run>-1, repo artifacts/<run>-1)
+# ci/stage.sh writes PRETTY-PRINTED json, so a line-by-line json.loads() silently
+# dropped every row (2026-11-30: a fully green run still showed
+# "(no ci-summary.json)"). Parse the whole file, fall back to JSONL.
 stage_rows, seen = [], set()
+def _docs(f):
+    try:
+        yield json.load(open(f, encoding="utf-8"))
+        return
+    except Exception:
+        pass
+    for line in open(f, encoding="utf-8"):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            yield json.loads(line)
+        except Exception:
+            continue
 for base in (f"{art}/{rid}-*", f"{root}/artifacts/{rid}-*"):
     for f in sorted(glob.glob(f"{base}/**/ci-summary.json", recursive=True)):
-        for line in open(f, encoding="utf-8"):
-            try:
-                d = json.loads(line)
-            except Exception:
-                continue
+        for d in _docs(f):
             k = (d.get("stage"), d.get("key"))
             if k in seen:
                 continue
             seen.add(k)
+            rc_color = "#1a7f37" if d.get("rc") == 0 else "#cf222e"
             stage_rows.append(f"<tr><td>{d.get('stage')}</td><td>{d.get('key')}</td>"
-                              f"<td>{d.get('duration_s')}s</td><td>rc={d.get('rc')}</td>"
+                              f"<td>{d.get('duration_s')}s</td>"
+                              f"<td style=\"color:{rc_color}\"><b>rc={d.get('rc')}</b></td>"
                               f"<td>{html.escape(str(d.get('tag','')))}</td></tr>")
 stages = "".join(stage_rows)
 
@@ -102,11 +117,24 @@ for cand in (f"{art}/{rid}-1/sync.json", f"{root}/artifacts/{rid}-1/sync.json"):
         break
 
 mv = ""
-for f in sorted(glob.glob(f"{root}/artifacts/model-verify/*.json"))[-1:]:
+# Only trust model-verify json produced BY THIS RUN. Previously the newest file
+# on disk was used, so a failed model step silently reported last run's numbers
+# (2026-11-30: report showed the 11-28 numbers while the step had just failed).
+run_dirs = sorted(glob.glob(f"{art}/{rid}-*")) + sorted(glob.glob(f"{root}/artifacts/{rid}-*"))
+run_start = min((os.path.getmtime(d) for d in run_dirs), default=0)
+cands = sorted(glob.glob(f"{root}/artifacts/model-verify/*.json"), key=os.path.getmtime)
+fresh = [f for f in cands if run_start and os.path.getmtime(f) >= run_start - 300]
+if fresh:
+    f = fresh[-1]
     d = json.load(open(f, encoding="utf-8")); p = d.get("perf", {})
+    ok = "OK" if d.get("rc", 0) == 0 else "FAILED"
     mv = (f"<p>model={html.escape(str(d.get('model')))} startup={d.get('startup_s')}s "
           f"seq_avg={p.get('sequential_latency_s')} tps_stream={p.get('sequential_tps')} "
-          f"c4_throughput={p.get('c4_throughput_tps')} tok/s</p>")
+          f"c4_throughput={p.get('c4_throughput_tps')} tok/s (rc={d.get('rc','-')} {ok})<br>"
+          f"<small>source: {html.escape(os.path.basename(f))}</small></p>")
+elif cands:
+    mv = (f'<p style="color:#cf222e">(no model-verify data produced by this run; '
+          f'newest on disk is {html.escape(os.path.basename(cands[-1]))} and was NOT used)</p>')
 
 color = "#1a7f37" if run.get("conclusion") == "success" else "#cf222e"
 actor = os.environ.get("TRIGGER_ACTOR", "")

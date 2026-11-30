@@ -31,6 +31,38 @@ GID_ARGS=(); for d in /dev/kfd /dev/dri/renderD128; do [ -e "$d" ] && GID_ARGS+=
 cleanup(){ docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
+# --- pre-flight: the single card must actually have the VRAM we are asking for --
+# 2026-11-30 incident: the previous run's `rvocs-bench` container was still up
+# (28.1 of 34.2 GiB) so vLLM died 120s later with
+#   "Free memory on device cuda:0 (5.34/31.86 GiB) ... less than desired 0.85".
+# Fail fast, name the culprit, and stop stale CI-owned containers.
+vram_mib() {
+  docker run --rm "${GID_ARGS[@]}" --device=/dev/kfd --device=/dev/dri \
+    --entrypoint /opt/rocm/bin/rocm-smi "$IMAGE" --showmeminfo vram 2>/dev/null |
+  awk '/VRAM Total Memory \(B\)/ {t=$NF} /VRAM Total Used Memory \(B\)/ {u=$NF}
+       END { if (t > 0) printf "%d %d\n", int(u/1048576), int(t/1048576) }'
+}
+read -r USED_MIB TOTAL_MIB <<<"$(vram_mib)"
+if [ -n "${TOTAL_MIB:-}" ] && [ "$TOTAL_MIB" -gt 0 ]; then
+  NEED_MIB=$(awk -v t="$TOTAL_MIB" -v u="$GPU_UTIL" 'BEGIN{printf "%d", t*u}')
+  say "gpu vram: used=${USED_MIB}MiB total=${TOTAL_MIB}MiB need>=${NEED_MIB}MiB (util $GPU_UTIL)"
+  if [ $((TOTAL_MIB - USED_MIB)) -lt "$NEED_MIB" ]; then
+    BUSY="$(docker ps --format '{{.Names}} {{.Image}}' | grep -E '^rvocs-' || true)"
+    say "  [warn] free VRAM $((TOTAL_MIB - USED_MIB))MiB < ${NEED_MIB}MiB; CI containers holding the card:"
+    printf '%s\n' "$BUSY" | sed 's/^/    /' | tee -a "$LOG"
+    for c in $(printf '%s\n' "$BUSY" | awk '{print $1}' | grep -vx "$NAME" || true); do
+      say "  stopping stale CI container: $c"; docker stop "$c" >/dev/null 2>&1 || true
+    done
+    sleep 5
+    read -r USED_MIB TOTAL_MIB <<<"$(vram_mib)"
+    say "gpu vram after cleanup: used=${USED_MIB}MiB total=${TOTAL_MIB}MiB"
+    if [ $((TOTAL_MIB - USED_MIB)) -lt "$NEED_MIB" ]; then
+      say "[FAIL] GPU still busy: free $((TOTAL_MIB - USED_MIB))MiB < ${NEED_MIB}MiB (non-CI process or lower GPU_UTIL)"
+      exit 1
+    fi
+  fi
+fi
+
 # The checkpoint is Qwen3_5ForConditionalGeneration (vision tower included).
 # Its startup profiling feeds a dummy image to ViT-SDPA, which asked for 256 GiB
 # and killed the engine. Cap the image budget; we only run text prompts.
