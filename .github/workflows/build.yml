@@ -52,6 +52,13 @@ env:
   # 允许仓库变量覆盖，便于换宿主/换目录；未设置时用本机已验证路径
   RVOCS_ROOT: ${{ vars.RVOCS_ROOT || '/home/ubuntu/RVOCs-CICD/rvocs-hcs-amd' }}
   ART_ROOT: ${{ vars.RVOCS_ARTIFACTS || '/home/ubuntu/RVOCs-CICD/artifacts' }}
+  # 源码同步策略：重活阶段必须构建「触发本次运行的那个 commit」
+  RVOCS_SYNC_STRICT: "1"
+  RVOCS_SYNC_REQUIRE_HEAD: "0"   # 置 1 时：分支 tip 已前移则拒绝构建（更严）
+  TRIGGER_ACTOR: ${{ github.actor }}
+  TRIGGER_REF: ${{ github.ref_name }}
+  TRIGGER_EVENT: ${{ github.event_name }}
+  REPORT_TO: ${{ vars.REPORT_TO }}
   SWR_REGISTRY: swr.cn-east-3.myhuaweicloud.com
   SWR_REPO: cloud-mdgx/rvocs-vllm-therock10.0-r9700-riscv64
   MODEL_DIR: /home/ubuntu/models/Qwen3.8-27B-AWQ-INT4
@@ -67,7 +74,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Sync source tree (no checkout action)
-        run: bash "$RVOCS_ROOT/ci/ci-sync.sh"
+        run: RVOCS_SYNC_STRICT=0 bash "$RVOCS_ROOT/ci/ci-sync.sh"
 
       - name: Host guards (disk / memory / network)
         run: |
