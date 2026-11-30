@@ -61,6 +61,8 @@ RUN set -eux; \
         python3 python3-dev \
         libnuma1 libedit2 libelf1 libdrm2 libpciaccess0 libzstd1 zlib1g \
         libgomp1 libtinfo6 ca-certificates libstdc++6 libopenblas0; \
+        libgomp1 libtinfo6 ca-certificates libstdc++6 \
+        libblis4 libbsd0; \
     # libopenblas0: torch built against the host OpenBLAS (DT_NEEDED
     # libopenblas.so.0). The host satisfied it from apt; the image must too,
     # otherwise "import torch" dies with
@@ -69,7 +71,10 @@ RUN set -eux; \
     for p in libxml2-16 libfabric1 \
              libtiff6 libjpeg62-turbo libjpeg-turbo8 libpng16-16 libwebp7 libwebpdemux2 \
              liblcms2-2 libopenjp2-7 libfreetype6 libdeflate0 libjbig0 libxcb1 \
-             libgcc-15-dev libgcc-14-dev; do \
+             libgcc-15-dev libgcc-14-dev \
+             libevent-core-2.1-7t64 libevent-pthreads-2.1-7t64 libhwloc15 \
+             libnl-3-200 libnl-route-3-200 libudev1 libmunge2 libpmix2t64 \
+             libucc1 libucx0 libibverbs1 librdmacm1t64 ibverbs-providers; do \
       apt-get install -y --no-install-recommends "$p" || echo "[apt] skip $p"; \
     done; \
     if [ "$WITH_GCC" = "1" ]; then apt-get install -y --no-install-recommends gcc g++; fi; \

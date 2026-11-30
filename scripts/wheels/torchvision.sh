@@ -51,7 +51,13 @@ export MAX_JOBS="${JOBS:-32}"
 #     multiple definition of `vision::cuda_version()'
 #
 # Therefore the CPU branch below also strips dist from PATH.
-if [ "${TORCHVISION_CUDA:-0}" = 1 ]; then
+# ROCm build by default: see the module docstring in git history / README.
+# torch 2.13's _find_rocm_home() falls back to /opt/rocm whenever that path
+# exists, so on hosts with a system ROCm the CPU-only variant cannot actually
+# be selected (IS_ROCM ends up True with the WRONG ROCm). Building against
+# $DIST_DIR is deterministic on every host and gives the wheel thrust/hipcube
+# headers matching the ROCm torch it pairs with.
+if [ "${TORCHVISION_CUDA:-1}" = 1 ]; then
   export FORCE_CUDA=1
   export PYTORCH_ROCM_ARCH="$GPU_TARGET"
   export ROCM_PATH="$DIST_DIR"
@@ -60,7 +66,12 @@ if [ "${TORCHVISION_CUDA:-0}" = 1 ]; then
 else
   unset ROCM_PATH HIP_PATH ROCM_HOME PYTORCH_ROCM_ARCH FORCE_CUDA
   # Strip every dist entry from PATH so that shutil.which("hipcc") returns None.
-  _clean_path=$(printf '%s' "${PATH:-}" | tr ':' '\n' | grep -v -F "$DIST_DIR" | paste -sd: -)
+  # Hiding DIST_DIR alone is not enough: a host ROCm (e.g. bashrc's
+  # $HOME/install/gitlab/rocm7.1.1/bin, or /opt/rocm/bin) also satisfies
+  # `which hipcc` and flips IS_ROCM=True, sending the build against host ROCm
+  # headers (no thrust -> 'thrust/complex.h' file not found). Drop every
+  # directory that actually contains a hipcc binary.
+  _clean_path=$(printf '%s' "${PATH:-}" | tr ':' '\n' | grep -v -F "$DIST_DIR" | while IFS= read -r _d; do [ -x "$_d/hipcc" ] || printf '%s\n' "$_d"; done | paste -sd: -)
   export PATH="$_clean_path"
   # LD_LIBRARY_PATH does not take part in the ROCm detection and is still useful
   # for importing the ROCm build of torch, so it stays.
