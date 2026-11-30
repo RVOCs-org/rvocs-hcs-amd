@@ -36,7 +36,7 @@ on:
     branches: ["ci/**", "main"]  # push to either runs only the cheap `preflight` job
     tags: ["v*", "RVOCs-*"]  # full pipeline (v*-nodep / RVOCs-*-nodep skip image+verify)
   schedule:
-    - cron: "0 18 * * *"     # 02:00 Asia/Shanghai nightly full run
+    - cron: "0 16 * * *"     # 00:00 Asia/Shanghai (晚上 12 点) nightly full run
 
 permissions:
   contents: read
