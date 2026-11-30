@@ -1,0 +1,23 @@
+diff --git a/math-libs/CMakeLists.txt b/math-libs/CMakeLists.txt
+index ecaf800f2..58a8fd093 100644
+--- a/math-libs/CMakeLists.txt
++++ b/math-libs/CMakeLists.txt
+@@ -422,6 +422,18 @@ if(THEROCK_ENABLE_ROCWMMA)
+       -DHIP_PLATFORM=amd
+       -DROCM_PATH=
+       -DROCM_DIR=
++      # riscv64: an empty ROCM_PATH makes rocm-cmake fall back to the host
++      # default /opt/rocm and append it to CMAKE_PREFIX_PATH, so
++      # find_package(OpenMP CONFIG) resolves to the host ROCm's openmp config
++      # and every rocWMMA unit gets `-isystem /opt/rocm/lib/clang/20/include`.
++      # That older clang resource dir shadows the in-tree clang-23 resource
++      # dir's stdint.h wrapper (include_next chain breaks) and the device pass
++      # dies with "no member named 'int_fast32_t'" / "unknown type name
++      # 'uint64_t'" in __clang_hip_math.h. Ignoring the host prefix as a CACHE
++      # variable (the env form is not honoured here) makes OpenMP fall back to
++      # the MODULE finder and gcc's libgomp. Only needed on hosts that have a
++      # system ROCm install; harmless elsewhere.
++      -DCMAKE_IGNORE_PREFIX_PATH=/opt/rocm
+       "-DROCWMMA_BUILD_SAMPLES=$<BOOL:${_rocwmma_build_samples}>"
+       "-DROCWMMA_BUILD_TESTS=$<BOOL:${_rocwmma_build_tests}>"
+       "-DROCWMMA_VALIDATE_WITH_ROCBLAS=ON"
