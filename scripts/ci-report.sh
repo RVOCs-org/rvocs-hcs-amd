@@ -127,10 +127,10 @@ fresh = [f for f in cands if run_start and os.path.getmtime(f) >= run_start - 30
 if fresh:
     f = fresh[-1]
     d = json.load(open(f, encoding="utf-8")); p = d.get("perf", {})
-    ok = "OK" if d.get("rc", 0) == 0 else "FAILED"
+    rc_txt = "" if d.get("rc") is None else (" (rc=%s)" % d.get("rc"))
     mv = (f"<p>model={html.escape(str(d.get('model')))} startup={d.get('startup_s')}s "
           f"seq_avg={p.get('sequential_latency_s')} tps_stream={p.get('sequential_tps')} "
-          f"c4_throughput={p.get('c4_throughput_tps')} tok/s (rc={d.get('rc','-')} {ok})<br>"
+          f"c4_throughput={p.get('c4_throughput_tps')} tok/s{rc_txt}<br>"
           f"<small>source: {html.escape(os.path.basename(f))}</small></p>")
 elif cands:
     mv = (f'<p style="color:#cf222e">(no model-verify data produced by this run; '
