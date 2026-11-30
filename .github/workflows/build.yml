@@ -33,7 +33,7 @@ on:
         type: boolean
         default: true
   push:
-    branches: ["ci/**"]      # only the `preflight` job runs for these pushes
+    branches: ["ci/**", "main"]  # push to either runs only the cheap `preflight` job
     tags: ["v*", "RVOCs-*"]  # full pipeline (v*-nodep / RVOCs-*-nodep skip image+verify)
   schedule:
     - cron: "0 18 * * *"     # 02:00 Asia/Shanghai nightly full run
@@ -65,11 +65,11 @@ env:
 
 jobs:
   # ------------------------------------------------------------ L0 preflight --
-  # Triggered by `push` to ci/** only. Runs the same guard + preflight steps the
+  # Triggered by `push` to ci/** or main. Runs the same guard + preflight steps the
   # build job uses, in ~1 minute, so a branch can be validated without starting
   # a 4-6 h pipeline.
   preflight:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/ci/') || github.ref == 'refs/heads/main')
     runs-on: [self-hosted, linux, riscv64, amd-gpu]
     timeout-minutes: 15
     steps:
@@ -348,7 +348,9 @@ jobs:
 
   report:
     needs: [build, wheels, image, verify]
-    if: always()
+    # ci/** and main pushes only run `preflight`; without this guard they would
+    # still mail an empty report. Tags / nightly / dispatch still get one.
+    if: always() && needs.build.result != 'skipped'
     runs-on: [self-hosted, linux, riscv64]
     steps:
       - name: Build and email the CI report
