@@ -54,7 +54,7 @@ env:
   ART_ROOT: ${{ vars.RVOCS_ARTIFACTS || '/home/ubuntu/RVOCs-CICD/artifacts' }}
   # 源码同步策略：重活阶段必须构建「触发本次运行的那个 commit」
   RVOCS_SYNC_STRICT: "1"
-  RVOCS_SYNC_REQUIRE_HEAD: "0"   # 置 1 时：分支 tip 已前移则拒绝构建（更严）
+  RVOCS_SYNC_REQUIRE_HEAD: ${{ vars.RVOCS_SYNC_REQUIRE_HEAD || '0' }}   # 仓库变量置 1：分支 tip 已前移则拒绝构建
   TRIGGER_ACTOR: ${{ github.actor }}
   TRIGGER_REF: ${{ github.ref_name }}
   TRIGGER_EVENT: ${{ github.event_name }}
