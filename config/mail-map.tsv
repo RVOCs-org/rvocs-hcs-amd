@@ -1,0 +1,2 @@
+# GitHub 用户名 -> 收件邮箱（TAB 分隔）；未命中时回退 mail.env 的 MAIL_TO
+# 例: zhenggc	zhengguangchun@metastonecorp.com
