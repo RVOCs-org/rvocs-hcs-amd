@@ -33,7 +33,7 @@
 #   MIN_MEM_GB      required free memory (default 40)
 #   CI_CPU_LOCK     default /var/lock/rvocs-ci.lock
 #   CI_GPU_LOCK     default /var/lock/rvocs-gpu.lock
-#   IMAGE_TAG       default rvocs-vllm-therock10.0-r9700-riscv64:sha-<12>
+#   IMAGE_TAG       default rvocs-vllm-therock10.0-r9700-riscv64:ci-<MM-DD-hh-mm>-<sha12>
 #   ARCH/GPU/KIND/  forwarded to build.sh as --arch/--gpu/--image-kind/--wheel-mode
 #   WHEEL_MODE
 #
@@ -110,7 +110,11 @@ _key() {
 KEY="$(_key)"
 HEAD_SHORT="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo nogit)"
 MARKER="$STATE/$STAGE.$KEY"
-TAG="${IMAGE_TAG_ARG:-${IMAGE_TAG:-rvocs-vllm-therock10.0-r9700-riscv64:sha-$HEAD_SHORT}}"
+# Local build-time image name: <repo>:ci-<MM-DD-hh-mm>-<sha12>,
+#   e.g. rvocs-vllm-therock10.0-r9700-riscv64:ci-12-02-11-02-379e2cded292
+# (lowercase: valid both as a tag and, if needed, as a repository name)
+# The registry-side name (<registry>/<repo>:rvocs-ci-<date>|sha-<12>) is applied at push time.
+TAG="${IMAGE_TAG_ARG:-${IMAGE_TAG:-rvocs-vllm-therock10.0-r9700-riscv64:ci-$(date +%m-%d-%H-%M)-$HEAD_SHORT}}"
 
 # ------------------------------------------------------------------ resume --
 if [ "$STAGE" != "verify" ] && [ "$FORCE" != 1 ] && [ -f "$MARKER" ]; then
