@@ -181,7 +181,7 @@ jobs:
     needs: wheels
     # A '-nodep' tag skips the SWR push and the GPU stage (no image); a normal
     # git tag such as RVOCs-CI-YYYY-MM-DD builds, pushes an image named
-    # rvocs-ci-<YYYY-MM-DD> and then waits for the gpu-approval Environment before
+    # rvocs-ci-<YYYY-MM-DD-HH-MM> and then waits for the gpu-approval Environment before
     # verify touches the card.
     if: ${{ !contains(github.ref_name, '-nodep') }}
     runs-on: [self-hosted, linux, riscv64]
@@ -196,19 +196,19 @@ jobs:
 
       - name: Image tag
         id: meta
-        # Daily image name: rvocs-ci-<YYYY-MM-DD> (lowercase) using the UTC date of
-        # the run, so a tag created yesterday but rebuilt today still yields today's
-        # name. The git tag itself may be RVOCs-CI-* or rvocs-ci-*; any other ref
-        # keeps :sha-<12>.
+        # Image names (lowercase, Asia/Shanghai local time). One timestamp is
+        # computed so the local and pushed names share the same suffix:
+        #   local  rvocs-vllm-therock10.0-r9700-riscv64:ci-<MM-DD-hh-mm>
+        #   push   <registry>/<repo>:ci-<MM-DD-hh-mm>   for RVOCs-CI-*/rvocs-ci-* refs
+        #          <registry>/<repo>:sha-<12>           for any other ref
+        # Minute precision keeps repeated runs from overwriting each other.
         run: |
+          TS="$(date +%m-%d-%H-%M)"
           case "$GITHUB_REF_NAME" in
-            RVOCs-CI-*|rvocs-ci-*) T="rvocs-ci-$(date -u +%Y-%m-%d)" ;;
+            RVOCs-CI-*|rvocs-ci-*) T="ci-$TS" ;;
             *)                     T="sha-${GITHUB_SHA::12}" ;;
           esac
-          # Local build-time name (what docker builds/verifies on this host):
-          #   rvocs-vllm-therock10.0-r9700-riscv64:ci-<MM-DD-hh-mm>-<sha12>
-          #   e.g. :ci-12-02-11-02-379e2cded292
-          L="rvocs-vllm-therock10.0-r9700-riscv64:ci-$(date +%m-%d-%H-%M)-${GITHUB_SHA::12}"
+          L="rvocs-vllm-therock10.0-r9700-riscv64:ci-$TS"
           echo "tag=${SWR_REGISTRY}/${SWR_REPO}:$T" >> "$GITHUB_OUTPUT"
           echo "local=$L" >> "$GITHUB_OUTPUT"
           echo "local image: $L"
@@ -235,7 +235,7 @@ jobs:
         run: |
           T="${{ steps.meta.outputs.tag }}"
           L="${{ steps.meta.outputs.local }}"
-          # A cache hit in the image stage leaves no CI-* image for this run, so
+          # A cache hit in the image stage leaves no ci-* image for this run, so
           # resolve the newest local build and give it this run's local name.
           if ! sudo -n docker image inspect "$L" >/dev/null 2>&1; then
             SRC=$(sudo -n docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
@@ -257,10 +257,10 @@ jobs:
       - name: Prune old images (keep newest 3 local ci-* / sha-* builds)
         if: always()
         run: |
-          # Local builds are named ci-<MM-DD-hh-mm>-<sha12>; older runs also left
-          # :sha-<12> tags. Keep the 3 newest, drop the rest.
+          # Local builds are named ci-<MM-DD-hh-mm> (older ones ci-<MM-DD-hh-mm>-<sha12>);
+          # runs may also leave :sha-<12>. Keep the 3 newest, drop the rest.
           sudo -n docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-            | grep -E '^.*:(ci-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}-|sha-)' \
+            | grep -E '^.*:(ci-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}(-[0-9a-f]+)?|sha-)' \
             | awk -F'\t' '{print $2"\t"$1}' | sort -r | cut -f2 | tail -n +4 \
             | xargs -r -n1 sudo -n docker rmi || true
           sudo -n docker image prune -f --filter until=72h || true
