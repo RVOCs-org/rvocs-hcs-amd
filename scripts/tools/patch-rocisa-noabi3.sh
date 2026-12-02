@@ -22,6 +22,17 @@ RS="$H/tensilelite/rocisa/rocisa"
 if ! ls "$RS"/_rocisa.cpython-*.so >/dev/null 2>&1; then
   log "rebuilding rocisa extension without the stable ABI"
   TGT="$( cd "$H" && ninja -t targets all 2>/dev/null | grep -o 'tensilelite/rocisa/rocisa/_rocisa\.cpython[^:]*\.so' | head -1 )"
+  if [ -z "$TGT" ]; then
+    # build.ninja was generated while the stable ABI was still ON, so it only
+    # knows the _rocisa.abi3.so target. The CMakeCache edit above does not
+    # regenerate it by itself (the outer ninja only re-runs this configure when
+    # it reaches hipBLASLt, long after this helper), so re-run cmake from the
+    # cache here to regenerate it.
+    log "non-abi3 target missing: re-running cmake to regenerate build.ninja"
+    # same environment as TheRock's own configure invocation (no host ROCm vars)
+    ( cd "$H" && cmake -E env --unset=ROCM_PATH --unset=ROCM_DIR --unset=HIP_PATH --unset=HIP_DIR -- cmake . >/tmp/rocisa-cmake.log 2>&1 ) || { log "ERROR: cmake re-run failed, see /tmp/rocisa-cmake.log"; exit 1; }
+    TGT="$( cd "$H" && ninja -t targets all 2>/dev/null | grep -o 'tensilelite/rocisa/rocisa/_rocisa\.cpython[^:]*\.so' | head -1 )"
+  fi
   [ -n "$TGT" ] || { log "ERROR: non-abi3 target not found in build.ninja"; exit 1; }
   ( cd "$H" && timeout 3600 ninja "$TGT" >/tmp/rocisa-rebuild.log 2>&1 ) || { log "ERROR: rebuild failed, see /tmp/rocisa-rebuild.log"; exit 1; }
 fi
