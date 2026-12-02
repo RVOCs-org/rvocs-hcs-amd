@@ -110,11 +110,11 @@ _key() {
 KEY="$(_key)"
 HEAD_SHORT="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo nogit)"
 MARKER="$STATE/$STAGE.$KEY"
-# Local build-time image name: <repo>:ci-<MM-DD-hh-mm>-<sha12>,
-#   e.g. rvocs-vllm-therock10.0-r9700-riscv64:ci-12-02-11-02-379e2cded292
+# Local build-time image name: <repo>:ci-<MM-DD-hh-mm>,
+#   e.g. rvocs-vllm-therock10.0-r9700-riscv64:ci-12-02-11-02
 # (lowercase: valid both as a tag and, if needed, as a repository name)
-# The registry-side name (<registry>/<repo>:rvocs-ci-<date>|sha-<12>) is applied at push time.
-TAG="${IMAGE_TAG_ARG:-${IMAGE_TAG:-rvocs-vllm-therock10.0-r9700-riscv64:ci-$(date +%m-%d-%H-%M)-$HEAD_SHORT}}"
+# The registry-side name (<registry>/<repo>:ci-<MM-DD-hh-mm>|sha-<12>) is applied at push time.
+TAG="${IMAGE_TAG_ARG:-${IMAGE_TAG:-rvocs-vllm-therock10.0-r9700-riscv64:ci-$(date +%m-%d-%H-%M)}}"
 
 # ------------------------------------------------------------------ resume --
 if [ "$STAGE" != "verify" ] && [ "$FORCE" != 1 ] && [ -f "$MARKER" ]; then
