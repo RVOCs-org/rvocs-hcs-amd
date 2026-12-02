@@ -1,0 +1,30 @@
+From: rvocs riscv64 porting <rvocs@localhost>
+Subject: [PATCH] rocwmma: do not resolve a host ROCm OpenMP config
+
+find_package(OpenMP CONFIG) searched the default paths, including prefixes
+derived from $PATH, so a host ROCm bin dir on PATH made rocWMMA compile against
+the host clang-20 resource headers and fail in __clang_hip_math.h.
+Restrict the CONFIG search to the in-tree LLVM; otherwise fall back to the
+MODULE finder and the in-tree libomp.
+
+diff --git a/projects/rocwmma/CMakeLists.txt b/projects/rocwmma/CMakeLists.txt
+index e907af7b2..0ae03fcca 100644
+--- a/projects/rocwmma/CMakeLists.txt
++++ b/projects/rocwmma/CMakeLists.txt
+@@ -168,7 +168,15 @@ message(STATUS "GPU_TARGETS=${GPU_TARGETS}")
+ 
+ find_package( hip REQUIRED )
+ find_package( hiprtc REQUIRED )
+-find_package( OpenMP CONFIG QUIET PATHS "${HIP_CLANG_ROOT}/lib/cmake" )
++# riscv64/TheRock: never let a host ROCm OpenMP config win. Without
++# NO_DEFAULT_PATH this CONFIG search also covers prefixes derived from $PATH
++# (every ".../bin" entry), so a host ROCm on PATH (e.g. .../rocm7.1.1/bin) is
++# picked up even with ROCM_PATH/HIP_PATH unset, and every rocWMMA TU gets
++# "-isystem <host>/lib/clang/20/include" whose resource headers clash with the
++# in-tree clang ones ("unknown type name 'uint64_t'" in __clang_hip_math.h).
++# The in-tree LLVM ships no openmp config package, so this falls through to the
++# MODULE finder below and the in-tree libomp.
++find_package( OpenMP CONFIG QUIET PATHS "${HIP_CLANG_ROOT}/lib/cmake" NO_DEFAULT_PATH )
+ if(NOT OpenMP_FOUND OR NOT DEFINED openmp_LIB_DIR)
+    # Fall-back to module mode.
+    find_package(OpenMP MODULE REQUIRED)

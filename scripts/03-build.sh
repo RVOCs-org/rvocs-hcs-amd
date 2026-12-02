@@ -238,6 +238,32 @@ case ":$PATH:" in
 esac
 command -v meson >/dev/null 2>&1 || warn "meson not found on PATH (needed when THEROCK_BUNDLE_SYSDEPS=ON): pip3 install --user meson"
 
+# Host ROCm hygiene: TheRock is self-contained, and its sub-project configures
+# only unset ROCM_PATH/ROCM_DIR/HIP_PATH/HIP_DIR. Everything else a login shell
+# exports for a host ROCm install still leaks into the sub-projects (2026-12-01):
+#   * every ".../rocm*/bin" entry on PATH is a find_package(CONFIG) search prefix,
+#     so rocWMMA resolved the host ROCm's openmp config and compiled against the
+#     host clang resource headers ("unknown type name 'uint64_t'" in
+#     __clang_hip_math.h); rocprofiler-sdk picked up the host rccl config
+#   * HIP_CLANG_PATH is honoured by enable_language(HIP), so CMAKE_HIP_COMPILER
+#     in several sub-projects resolved to the host clang
+# Drop those variables and PATH entries for this stage only.
+for _v in ROCM_PATH ROCM_DIR HIP_PATH HIP_DIR HIP_CLANG_PATH HSA_PATH; do
+  if [ -n "${!_v:-}" ]; then
+    log "ignoring host ROCm variable from the environment: $_v=${!_v}"
+    unset "$_v"
+  fi
+done
+_clean_path=()
+IFS=: read -r -a _all_path <<<"$PATH"
+for _d in "${_all_path[@]}"; do
+  case "$_d" in
+    */rocm*/bin) log "ignoring host ROCm PATH entry: $_d" ;;
+    *) _clean_path+=("$_d") ;;
+  esac
+done
+export PATH="$(IFS=:; echo "${_clean_path[*]}")"
+
 log "build python: $SYSTEM_PYTHON (system interpreter, not the venv)"
 
 # ---------------------------------------------------------------------------
