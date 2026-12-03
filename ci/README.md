@@ -47,6 +47,47 @@ ci/check-pins.sh                       -> fail=0 warn=1
 6. **`patch.sh status` 语义**：`list` 里出现 `fail` 属正常（尚未应用的补丁），我已改用
    `patch.sh check` + `PATCH_CHECK_OK` 作为唯一成功判据
 
+## 夜间 CI（systemd timer）
+
+GitHub `schedule` 在本仓库长期不派发，夜间全流程改由构建机自身的 timer 驱动，阶段与
+`.github/workflows/build.yml` 对齐：sync → preflight → build → wheels → image → push →
+GPU smoke → model-verify(27B) → bench(c=4) → 报告邮件。
+
+| 文件 | 用途 |
+|---|---|
+| `ci/nightly-ci.sh` | 夜间流水线本体（唯一源），部署到 `/home/ubuntu/RVOCs-CICD/nightly-ci.sh` |
+| `ci/nightly-notify.sh` | 失败告警邮件（OnFailure 调用） |
+| `ci/systemd/rvocs-nightly.service` | oneshot 单元，`OnFailure=rvocs-nightly-notify.service` |
+| `ci/systemd/rvocs-nightly.timer` | `OnCalendar=*-*-* 00:00:00` + `Persistent=true` |
+| `ci/systemd/rvocs-nightly-notify.service` | 告警单元 |
+
+部署 / 更新（构建机上执行，unit 需要 sudo）：
+
+```bash
+B=/home/ubuntu/RVOCs-CICD
+install -m755 ci/nightly-ci.sh     $B/nightly-ci.sh
+install -m755 ci/nightly-notify.sh $B/nightly-notify.sh
+sudo install -m644 ci/systemd/rvocs-nightly.service \
+                  ci/systemd/rvocs-nightly.timer \
+                  ci/systemd/rvocs-nightly-notify.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now rvocs-nightly.timer
+systemctl list-timers rvocs-nightly.timer --all
+```
+
+演练与排障：
+
+```bash
+NIGHTLY_DRY=1 $B/nightly-ci.sh        # 只 sync + preflight + 打印计划
+NOTIFY_DRY=1  $B/nightly-notify.sh    # 只打印告警邮件内容
+systemctl status rvocs-nightly.service
+journalctl -u rvocs-nightly.service --since today
+ls -lt $B/artifacts/local-*/
+```
+
+命名：本地 `:ci-<MM-DD-hh-mm>`，推送 `:ci-<MM-DD-hh-mm>`（时间戳每次 run 只算一次，
+Asia/Shanghai）；其它 ref 推送 `:sha-<12>`。
+
 ## 上线顺序（建议）
 
 1. 先只上 `ci-static.yml`（零风险，验证 runner/权限链路无关，托管 runner 即可）

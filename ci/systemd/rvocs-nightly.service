@@ -1,0 +1,18 @@
+[Unit]
+Description=RVOCs nightly CI (local scheduler; replaces GitHub schedule cron)
+After=network-online.target docker.service
+Wants=network-online.target
+OnFailure=rvocs-nightly-notify.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/RVOCs-CICD
+ExecStart=/home/ubuntu/RVOCs-CICD/nightly-ci.sh
+# 整轮构建可能数小时：不设启动超时；停止时连同子进程一起收掉
+TimeoutStartSec=0
+Nice=5
+KillMode=control-group
+StandardOutput=journal
+StandardError=journal
