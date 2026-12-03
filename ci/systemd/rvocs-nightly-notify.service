@@ -1,0 +1,14 @@
+[Unit]
+Description=Mail a failure notice for rvocs-nightly.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/RVOCs-CICD
+ExecStart=/home/ubuntu/RVOCs-CICD/nightly-notify.sh
+TimeoutStartSec=300
+StandardOutput=journal
+StandardError=journal

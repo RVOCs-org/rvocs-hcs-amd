@@ -1,0 +1,11 @@
+[Unit]
+Description=Run RVOCs nightly CI every day at 00:00 Asia/Shanghai
+
+[Timer]
+OnCalendar=*-*-* 00:00:00
+Persistent=true
+AccuracySec=1s
+Unit=rvocs-nightly.service
+
+[Install]
+WantedBy=timers.target
