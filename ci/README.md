@@ -47,7 +47,7 @@ ci/check-pins.sh                       -> fail=0 warn=1
 6. **`patch.sh status` 语义**：`list` 里出现 `fail` 属正常（尚未应用的补丁），我已改用
    `patch.sh check` + `PATCH_CHECK_OK` 作为唯一成功判据
 
-## 夜间 CI（systemd timer）
+## 夜间 CI（本机 systemd timer 触发；GitHub cron 已移除）
 
 GitHub `schedule` 在本仓库长期不派发，夜间全流程改由构建机自身的 timer 驱动，阶段与
 `.github/workflows/build.yml` 对齐：sync → preflight → build → wheels → image → push →
@@ -84,6 +84,18 @@ systemctl status rvocs-nightly.service
 journalctl -u rvocs-nightly.service --since today
 ls -lt $B/artifacts/local-*/
 ```
+
+硬化（2026-12-06 事故后）：
+
+- 缓存命中时只接受仓库名一致、tag 形如 `ci-MM-DD-hh-mm` 且镜像内含
+  `/opt/rocm/bin/all_reduce_perf` 的本地镜像；一个都没有就强制重建，绝不 retag 任意镜像。
+- `build.yml` 不再在 CI 里 `docker rmi` 构建 tag（stage marker 依赖它们），只清悬空层。
+- `nightly-ci.sh` 已发出 failure 报告时，`nightly-notify.sh` 自动跳过，避免双封（`NOTIFY_FORCE=1` 可强制）。
+- 调度器只有一个：本机 systemd timer（每天 00:00 CST）。GitHub Actions 的 `schedule`
+  **已删除**（它实测延迟 2–7 小时、偶发整日缺跑，还会在 runner 上剪掉本地构建 tag，
+  两个调度器并存会双跑、双邮件、互相剪枝）。
+- 14:00 兜底闸门（`ci/nightly-fallback` 分支，PR 未合并）在本决策下保持停用，仅作应急备选；
+  若将来要启用，必须先确认 GitHub cron 不存在。
 
 命名：本地 `:ci-<MM-DD-hh-mm>`，推送 `:ci-<MM-DD-hh-mm>`（时间戳每次 run 只算一次，
 Asia/Shanghai）；其它 ref 推送 `:sha-<12>`。

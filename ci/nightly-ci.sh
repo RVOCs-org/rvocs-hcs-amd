@@ -62,6 +62,15 @@ SWR_REPO="${SWR_REPO:-cloud-mdgx/rvocs-vllm-therock10.0-r9700-riscv64}"
 FULL="$SWR_REGISTRY/$SWR_REPO:ci-$TS"
 export SWR_REGISTRY SWR_REPO FULL
 
+IMG_REPO="rvocs-vllm-therock10.0-r9700-riscv64"
+# 镜像可用性硬校验：必须能启动且带 rccl-tests 工具。
+# 2026-12-06 事故：本地 ci-* tag 被 GitHub 侧 prune 删掉后，旧兜底把 v0.2.2-1arch
+# 当成"最新本地构建"推成了 ci-12-06-00-00，verify 才发现缺 all_reduce_perf。
+img_usable() {
+  sudo -n docker image inspect "$1" >/dev/null 2>&1 || return 1
+  sudo -n docker run --rm --entrypoint /bin/sh "$1" -c 'test -x /opt/rocm/bin/all_reduce_perf' >/dev/null 2>&1
+}
+
 if [ "${NIGHTLY_DRY:-0}" = "1" ]; then
   say "DRY RUN: 只跑 preflight，并打印后续计划"
   bash ci/stage.sh preflight || fail preflight
@@ -78,26 +87,39 @@ if [ -z "$FAILED" ]; then say build;     bash ci/stage.sh build  --timeout 86400
 if [ -z "$FAILED" ]; then say wheels;    bash ci/stage.sh wheels --timeout 14000 || fail wheels; fi
 if [ -z "$FAILED" ]; then say image;     bash ci/stage.sh image  --tag "$TAG" --timeout 4800 || fail image; fi
 
+# 缓存命中时 image 阶段不产新镜像：只接受"仓库名一致 + tag 形如 ci-MM-DD-hh-mm +
+# 镜像内确有 rccl-tests"的本地镜像；一个都不可用就强制重建，绝不 retag 任意镜像。
+if [ -z "$FAILED" ] && ! img_usable "$TAG"; then
+  SRC=""
+  for cand in $(sudo -n docker images --format '{{.Repository}}\t{{.Tag}}\t{{.CreatedAt}}' \
+                | awk -F'\t' -v r="$IMG_REPO" \
+                    '$1 == r && $2 ~ /^ci-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ {print $3"\t"$1":"$2}' \
+                | sort -r | cut -f2); do
+    if img_usable "$cand"; then SRC="$cand"; break; fi
+  done
+  if [ -n "$SRC" ]; then
+    echo "retag $SRC -> $TAG (cache hit, verified)"
+    sudo -n docker tag "$SRC" "$TAG"
+  else
+    say "image: 本地无可用镜像，强制重建 $TAG"
+    bash ci/stage.sh image --tag "$TAG" --force --timeout 4800 || fail image
+  fi
+  if [ -z "$FAILED" ] && ! img_usable "$TAG"; then
+    echo "[ERROR] $TAG 缺少 /opt/rocm/bin/all_reduce_perf，拒绝推送"
+    fail image
+  fi
+fi
+
 if [ -z "$FAILED" ]; then
   say "registry login + push"
   echo "push target: $FULL"
   printf '%s' "$SWR_PASSWORD" | sudo -n docker login -u "$SWR_USER" --password-stdin "$SWR_REGISTRY" \
     || fail login
-  if [ -z "$FAILED" ]; then
-    # 缓存命中时 image 阶段不产新镜像 -> 取最新本地构建补上本次名字
-    if ! sudo -n docker image inspect "$TAG" >/dev/null 2>&1; then
-      SRC=$(sudo -n docker images --format '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}' \
-              | awk -F'\t' '$1 ~ /^ci-/ || $1 ~ /^rvocs-(vllm|runtime)-therock/ {print $2"\t"$1}' \
-              | sort -r | head -1 | cut -f2)
-      [ -n "$SRC" ] && { echo "retag $SRC -> $TAG (cache hit)"; sudo -n docker tag "$SRC" "$TAG"; }
-    fi
-    # 推送名 <registry>/<repo>:ci-<MM-DD-hh-mm>（retag，不重建）
     sudo -n docker tag "$TAG" "$FULL"
     sudo -n docker push "$FULL" || fail push
     mkdir -p "$RVOCS_ROOT/work/artifacts"
     sudo -n docker inspect --format '{{index .RepoDigests 0}}' "$FULL" \
       > "$RVOCS_ROOT/work/artifacts/image-digest.txt" 2>/dev/null || true
-  fi
 fi
 
 gpu() { exec 9>/var/lock/rvocs-gpu.lock; flock -w 3600 9 || { echo "GPU lock 超时"; return 1; }; export RVOCS_LOCK_HELD=1; "$@"; }

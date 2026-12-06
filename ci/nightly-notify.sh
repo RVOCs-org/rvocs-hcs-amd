@@ -5,6 +5,7 @@
 #   最近 40 行 journal 直接发信。
 #   分工：普通 stage 失败已由 nightly-ci.sh 自己的 status=failure 报告覆盖；
 #         本脚本兜住硬崩溃（set -u/unbound、OOM、被 kill）这类来不及发报告的情况。
+#   去重：nightly-ci.sh 已写完收尾（含"结束 status="）时不重复发信；NOTIFY_FORCE=1 可强制
 #   调试：NOTIFY_DRY=1 ./nightly-notify.sh   只打印不发信
 #         NOTIFY_TEST=1 ./nightly-notify.sh  主题加 TEST 前缀后真发
 # ---------------------------------------------------------------------------
@@ -26,6 +27,19 @@ USE_SSL="${SMTP_SSL:-1}"
 RESULT="$(systemctl show -p Result --value "$UNIT" 2>/dev/null || true)"
 CODE="$(systemctl show -p ExecMainStatus --value "$UNIT" 2>/dev/null || true)"
 LOG="$(ls -t "$BASE"/logs/nightly-*.log 2>/dev/null | head -1 || true)"
+
+# 去重：普通 stage 失败时 nightly-ci.sh 自己会发 failure 报告（日志末行有"结束 status="），
+# 此时 OnFailure 再发就是重复；只有脚本没走到收尾（硬崩溃/OOM/被 kill）才告警。
+# 判定依据：该日志属于"上一次启动"（日志 mtime >= journal 里最后一次 Starting），
+# 且日志里已有"结束 status="收尾行 -> 报告已发，跳过。硬崩溃的日志没有收尾行，照发。
+if [ "${NOTIFY_FORCE:-0}" != "1" ] && [ -n "$LOG" ] && grep -q '结束 status=' "$LOG" 2>/dev/null; then
+  LAST_START="$(journalctl -u "$UNIT" --since "-24 hours" -o short-unix --no-pager 2>/dev/null                 | awk '/Starting/{t=$1} END{print int(t)}')"
+  LOG_EPOCH="$(stat -c %Y "$LOG" 2>/dev/null || echo 0)"
+  if [ "${LAST_START:-0}" -gt 0 ] && [ "${LOG_EPOCH:-0}" -ge $((LAST_START - 5)) ]; then
+    echo "skip: $LOG 已有收尾记录（failure 报告已由 nightly-ci.sh 发出），不重复告警"
+    exit 0
+  fi
+fi
 PRE=""; [ "${NOTIFY_TEST:-0}" = "1" ] && PRE="TEST "
 SUBJ="[RVOCs nightly] ${PRE}FAILED ${RESULT:-unknown} on $(hostname) $(date +%F)"
 
