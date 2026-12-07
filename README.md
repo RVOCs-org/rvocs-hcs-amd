@@ -9,7 +9,7 @@ x86_64 走官方预构建路径（分钟级），riscv64 走 `patches/riscv64/` 
 「按目标 GPU 选组件 → 取源码 → 打补丁 → 编 ROCm → 编/装 Python 栈 → 打包镜像 → 验收」，
 并把上游基线、补丁和构建参数全部版本化。
 
-宿主机侧说明：amdgpu 驱动在内核中、ROCm 用户态在镜像内，因此本仓库只编排用户态镜像；**宿主内核层的 PCIe P2P 使能由独立仓库 [`RVOCs-org/rvocs-kfd-p2p`](https://github.com/RVOCs-org/rvocs-kfd-p2p) 交付**，版本由 `config/stack.lock` 锁定，安装/回滚/验证见 [`docs/KERNEL-P2P.md`](docs/KERNEL-P2P.md)。
+宿主机侧说明：amdgpu 驱动在内核中、ROCm 用户态在镜像内，因此本仓库只编排用户态镜像；**宿主内核层的 PCIe P2P 使能由独立仓库 [`RVOCs-org/rvocs-kernel`](https://github.com/RVOCs-org/rvocs-kernel) 交付**，版本由 `config/stack.lock` 锁定，安装/回滚/验证见 [`docs/KERNEL-P2P.md`](docs/KERNEL-P2P.md)。
 
 ## 产物
 
