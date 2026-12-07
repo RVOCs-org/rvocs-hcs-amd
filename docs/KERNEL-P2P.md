@@ -1,4 +1,4 @@
-# 宿主内核层：AMD R9700 P2P 使能（rvocs-kfd-p2p）
+# 宿主内核层：AMD R9700 P2P 使能（rvocs-kernel）
 
 本仓库只交付**用户态**镜像：ROCm/HIP、torch/triton/vLLM 全在镜像里，`/dev/kfd`、
 `/dev/dri` 由宿主提供。宿主 `amdgpu` 模块的 **PCIe P2P 使能**属于内核层，由独立仓库
@@ -7,7 +7,7 @@
 
 ## 1. 为什么不在镜像里
 
-| 维度 | 用户态（本仓库） | 内核层（rvocs-kfd-p2p） |
+| 维度 | 用户态（本仓库） | 内核层（rvocs-kernel） |
 | --- | --- | --- |
 | 产物 | OCI 镜像 | `amdgpu.ko.zst` / DKMS 包 |
 | 生效方式 | `docker run` | 覆盖 `/lib/modules/<kver>/...` + **重启** |
