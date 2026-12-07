@@ -1,0 +1,15 @@
+# Host-layer (kernel) pins for the AMD R9700 stack.
+# Sourced by scripts/host/kernel-p2p.sh and ci/check-pins.sh; keep it valid bash.
+# The kernel module is delivered by a SEPARATE repository on purpose: different
+# failure domain (module install can wedge a box), different release cadence
+# (kernel ABI vs ROCm), and different license (GPL-2.0). This file is how the
+# two layers are versioned together without merging their build/release flows.
+KERNEL_P2P_REPO="git@github.com:RVOCs-org/rvocs-kfd-p2p.git"
+KERNEL_P2P_REF="main"
+KERNEL_P2P_COMMIT="08d71c444c58984adaa9a73129ad9636c5eb0028"
+# build + DKMS verified on this kernel line; runtime P2P proof still pending
+KERNEL_P2P_VERIFIED_KERNELS="7.0.0-43-generic"
+KERNEL_P2P_MIN_KERNEL="7.0.0-43-generic"
+# userspace image this host layer was validated against (Rocky/RHEL10 ABI build)
+STACK_IMAGE="rvocs-vllm-therock10.0-r9700-riscv64-rocky10:12-07-12-36"
+STACK_IMAGE_DIGEST="sha256:41545d6e3a497238337ce9cff009afbcfa90fb75a2061d2a86b2c8067d88a936"
