@@ -115,6 +115,32 @@ else
   done
 fi
 
+sec "4. host layer pins (config/stack.lock)"
+LOCK="$ROOT/config/stack.lock"
+if [ ! -f "$LOCK" ]; then
+  warn "config/stack.lock missing - host kernel layer unpinned"
+else
+  eval "$(sed -n 's/^\(KERNEL_P2P_REPO\|KERNEL_P2P_REF\|KERNEL_P2P_COMMIT\|KERNEL_P2P_VERIFIED_KERNELS\|STACK_IMAGE\|STACK_IMAGE_DIGEST\)=\(.*\)$/\1=\2/p' "$LOCK")"
+  if printf '%s' "${KERNEL_P2P_COMMIT:-}" | grep -qE '^[0-9a-f]{40}$'; then
+    ok "kernel-p2p: ${KERNEL_P2P_COMMIT:0:12} on ${KERNEL_P2P_REF:-main} (verified: ${KERNEL_P2P_VERIFIED_KERNELS:-?})"
+    if [ -n "${KERNEL_P2P_REPO:-}" ] && command -v git >/dev/null; then
+      rt="$(GIT_TERMINAL_PROMPT=0 timeout 15 git ls-remote "$KERNEL_P2P_REPO" "refs/heads/${KERNEL_P2P_REF:-main}" 2>/dev/null | cut -f1)"
+      case "$rt" in
+        '')      warn "kernel-p2p: ls-remote unavailable (offline / no access) - pin not cross-checked" ;;
+        "$KERNEL_P2P_COMMIT") ok "kernel-p2p: remote ${KERNEL_P2P_REF:-main} == pin" ;;
+        *)       warn "kernel-p2p: remote ${KERNEL_P2P_REF:-main}=${rt:0:12} != pin ${KERNEL_P2P_COMMIT:0:12} (pin may be behind head)" ;;
+      esac
+    fi
+  else
+    bad "KERNEL_P2P_COMMIT not a 40-hex sha: '${KERNEL_P2P_COMMIT:-}'"
+  fi
+  case "${STACK_IMAGE_DIGEST:-}" in
+    sha256:*) ok "image pin: ${STACK_IMAGE:-?} @ ${STACK_IMAGE_DIGEST#sha256:}" ;;
+    '')       warn "STACK_IMAGE_DIGEST not set - image not pinned by digest" ;;
+    *)        bad "STACK_IMAGE_DIGEST malformed: ${STACK_IMAGE_DIGEST}" ;;
+  esac
+fi
+
 printf '\nsummary: fail=%d warn=%d\n' "$FAIL" "$WARN"
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && printf '### check-pins: fail=%d warn=%d\n' "$FAIL" "$WARN" >> "$GITHUB_STEP_SUMMARY"
 [ "$FAIL" -eq 0 ] || exit 1
