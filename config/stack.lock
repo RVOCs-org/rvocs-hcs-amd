@@ -5,7 +5,7 @@
 # vs ROCm) and different license (GPL-2.0 in series/, Apache-2.0 tooling).
 KERNEL_REPO="git@github.com:RVOCs-org/rvocs-kernel.git"
 KERNEL_REF="main"
-KERNEL_COMMIT="35bd4e18855f9d8c4b86e365b8c97efcbe15a225"
+KERNEL_COMMIT="d41e4a925d4326f43d6ab9e45a5cdebf21fb25cb"
 KERNEL_SERIES="amdkfd-indirect-link"
 # build + DKMS verified on this kernel line; runtime P2P proof still pending
 KERNEL_VERIFIED_KERNELS="7.0.0-43-generic"
