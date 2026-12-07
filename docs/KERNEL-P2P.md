@@ -2,7 +2,7 @@
 
 本仓库只交付**用户态**镜像：ROCm/HIP、torch/triton/vLLM 全在镜像里，`/dev/kfd`、
 `/dev/dri` 由宿主提供。宿主 `amdgpu` 模块的 **PCIe P2P 使能**属于内核层，由独立仓库
-[`RVOCs-org/rvocs-kfd-p2p`](https://github.com/RVOCs-org/rvocs-kfd-p2p) 交付，本仓库通过
+[`RVOCs-org/rvocs-kernel`](https://github.com/RVOCs-org/rvocs-kernel) 交付，本仓库通过
 `config/stack.lock` 锁定其 commit。
 
 ## 1. 为什么不在镜像里
@@ -45,8 +45,8 @@ STACK_IMAGE / STACK_IMAGE_DIGEST                        # 用户态镜像 pin
 ```bash
 ./scripts/host/kernel-p2p.sh status    # pin / 内核 / GPU 数 / in-tree 与 stock 模块 / driver 检出
 ./scripts/host/kernel-p2p.sh fetch     # 按 pin 克隆到 work/host/kernel-p2p
-sudo bash work/host/kernel-p2p/scripts/build.sh      # 编译（可缓存 work/src/ksrc-*）
-sudo bash work/host/kernel-p2p/scripts/install.sh work/out/amdgpu_p2p.ko.zst
+./work/host/rvocs-kernel/kb module build --series amdkfd-indirect-link   # 编译（复用 work/src/ksrc-*）
+sudo ./work/host/rvocs-kernel/kb module install --series amdkfd-indirect-link work/out/amdgpu_p2p.ko.zst
 sudo reboot                                           # 必须重启，禁止 rmmod
 ./scripts/host/kernel-p2p.sh verify    # 需要 >=2 张同 Switch 的 R9700
 ```
@@ -67,8 +67,8 @@ sudo reboot                                           # 必须重启，禁止 rm
 ## 7. 回滚
 
 ```bash
-sudo bash work/host/kernel-p2p/scripts/restore.sh            # 用 /root 备份 + .md5 边车还原
-sudo bash work/host/kernel-p2p/scripts/restore.sh --reinstall # 备份丢失时从发行版包恢复
+sudo ./work/host/rvocs-kernel/kb module restore --series amdkfd-indirect-link   # 用 /root 备份 + .md5 边车还原
+sudo ./work/host/rvocs-kernel/kb module restore --series amdkfd-indirect-link --reinstall
 sudo reboot
 ```
 

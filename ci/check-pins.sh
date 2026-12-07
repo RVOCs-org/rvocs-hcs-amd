@@ -120,19 +120,19 @@ LOCK="$ROOT/config/stack.lock"
 if [ ! -f "$LOCK" ]; then
   warn "config/stack.lock missing - host kernel layer unpinned"
 else
-  eval "$(sed -n 's/^\(KERNEL_P2P_REPO\|KERNEL_P2P_REF\|KERNEL_P2P_COMMIT\|KERNEL_P2P_VERIFIED_KERNELS\|STACK_IMAGE\|STACK_IMAGE_DIGEST\)=\(.*\)$/\1=\2/p' "$LOCK")"
-  if printf '%s' "${KERNEL_P2P_COMMIT:-}" | grep -qE '^[0-9a-f]{40}$'; then
-    ok "kernel-p2p: ${KERNEL_P2P_COMMIT:0:12} on ${KERNEL_P2P_REF:-main} (verified: ${KERNEL_P2P_VERIFIED_KERNELS:-?})"
-    if [ -n "${KERNEL_P2P_REPO:-}" ] && command -v git >/dev/null; then
-      rt="$(GIT_TERMINAL_PROMPT=0 timeout 15 git ls-remote "$KERNEL_P2P_REPO" "refs/heads/${KERNEL_P2P_REF:-main}" 2>/dev/null | cut -f1)"
+  eval "$(sed -n 's/^\(KERNEL_REPO\|KERNEL_REF\|KERNEL_COMMIT\|KERNEL_SERIES\|KERNEL_VERIFIED_KERNELS\|STACK_IMAGE\|STACK_IMAGE_DIGEST\)=\(.*\)$/\1=\2/p' "$LOCK")"
+  if printf '%s' "${KERNEL_COMMIT:-}" | grep -qE '^[0-9a-f]{40}$'; then
+    ok "kernel: ${KERNEL_COMMIT:0:12} on ${KERNEL_REF:-main} series=${KERNEL_SERIES:-?} (verified: ${KERNEL_VERIFIED_KERNELS:-?})"
+    if [ -n "${KERNEL_REPO:-}" ] && command -v git >/dev/null; then
+      rt="$(GIT_TERMINAL_PROMPT=0 timeout 15 git ls-remote "$KERNEL_REPO" "refs/heads/${KERNEL_REF:-main}" 2>/dev/null | cut -f1)"
       case "$rt" in
-        '')      warn "kernel-p2p: ls-remote unavailable (offline / no access) - pin not cross-checked" ;;
-        "$KERNEL_P2P_COMMIT") ok "kernel-p2p: remote ${KERNEL_P2P_REF:-main} == pin" ;;
-        *)       warn "kernel-p2p: remote ${KERNEL_P2P_REF:-main}=${rt:0:12} != pin ${KERNEL_P2P_COMMIT:0:12} (pin may be behind head)" ;;
+        '')      warn "kernel: ls-remote unavailable (offline / no access) - pin not cross-checked" ;;
+        "$KERNEL_COMMIT") ok "kernel: remote ${KERNEL_REF:-main} == pin" ;;
+        *)       warn "kernel: remote ${KERNEL_REF:-main}=${rt:0:12} != pin ${KERNEL_COMMIT:0:12} (pin may be behind head)" ;;
       esac
     fi
   else
-    bad "KERNEL_P2P_COMMIT not a 40-hex sha: '${KERNEL_P2P_COMMIT:-}'"
+    bad "KERNEL_COMMIT not a 40-hex sha: '${KERNEL_COMMIT:-}'"
   fi
   case "${STACK_IMAGE_DIGEST:-}" in
     sha256:*) ok "image pin: ${STACK_IMAGE:-?} @ ${STACK_IMAGE_DIGEST#sha256:}" ;;
