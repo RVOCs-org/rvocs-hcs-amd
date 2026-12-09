@@ -34,14 +34,20 @@ def api(p):
                                headers={"User-Agent": "ci-report"})
     return json.loads(urllib.request.urlopen(r, timeout=30).read())
 
-try:
-    run = api(f"/actions/runs/{rid}")
-    jobs = api(f"/actions/runs/{rid}/jobs")["jobs"]
-except Exception as e:                      # no token / rate limited / offline
-    run = {"name": "CI run", "conclusion": "unknown", "html_url": "", "head_sha": "",
-           "event": "", "head_branch": "", "created_at": ""}
-    jobs = []
-    print("[report] GitHub API unavailable: %r" % e)
+def no_run():
+    return ({"name": "CI run", "conclusion": "unknown", "html_url": "", "head_sha": "",
+             "event": "", "head_branch": "", "created_at": ""}, [])
+
+if os.environ.get("GITHUB_RUN_ID", "").strip():
+    try:
+        run = api(f"/actions/runs/{rid}")
+        jobs = api(f"/actions/runs/{rid}/jobs")["jobs"]
+    except Exception as e:                  # rate limited / offline / bad id
+        run, jobs = no_run()
+        print("[report] GitHub API unavailable: %r" % e)
+else:
+    run, jobs = no_run()
+    print("[report] local run: GitHub API skipped (no GITHUB_RUN_ID)")
 
 def dur(j):
     if not (j.get("started_at") and j.get("completed_at")):
