@@ -20,6 +20,9 @@ ARG GFX_TARGET=gfx1201
 ARG GFX_FAMILY=gfx120X-all
 ARG ROCM_VERSION=unknown
 ARG TARGET_ARCH=unknown
+ARG RVOCS_VERSION=unknown
+ARG BUILD_KIT_VERSION=unknown
+ARG BUILD_HOST_OS=unknown
 ARG STACK_VENV=/opt/venv-torch
 ARG HOST_VENV_PREFIX=/work/venv-stack
 ARG WITH_GCC=0
@@ -29,7 +32,10 @@ ARG VLLM_DEFAULT_PORT=8000
 
 LABEL org.opencontainers.image.title="AMD ROCm + vLLM (rvocs-hcs-amd)" \
       org.opencontainers.image.description="vLLM inference image for ${GFX_TARGET} (${GFX_FAMILY}), ROCm ${ROCM_VERSION}, built from TheRock" \
-      org.opencontainers.image.version="${ROCM_VERSION}" \
+      org.opencontainers.image.version="${RVOCS_VERSION}" \
+      rvocs.build.kit.version="${BUILD_KIT_VERSION}" \
+      rvocs.build.host.os="${BUILD_HOST_OS}" \
+      amd.therock.rocm.version="${ROCM_VERSION}" \
       amd.therock.gfx="${GFX_TARGET}" \
       amd.therock.family="${GFX_FAMILY}" \
       amd.therock.arch="${TARGET_ARCH}"
@@ -115,12 +121,22 @@ RUN set -eux; \
 # ---------------------------------------------------------------------------
 COPY venv-torch/ ${STACK_VENV}/
 RUN set -eux; \
+    test -x /usr/bin/python3.14; \
+    ln -sf /usr/bin/python3.14 "${STACK_VENV}/bin/python3"; \
+    ln -sf python3 "${STACK_VENV}/bin/python"; \
+    ln -sf python3 "${STACK_VENV}/bin/python3.14"; \
+    sed -i 's|^home = .*|home = /usr/bin|' "${STACK_VENV}/pyvenv.cfg"; \
     if [ "$HOST_VENV_PREFIX" != "$STACK_VENV" ]; then \
       grep -rlZ "^#!${HOST_VENV_PREFIX}" "${STACK_VENV}/bin" 2>/dev/null \
         | xargs -0 -r sed -i "1s|^#!${HOST_VENV_PREFIX}|#!${STACK_VENV}|" || true; \
     fi; \
     sp=$(ls -d "${STACK_VENV}"/lib/python3*/site-packages); \
     echo /opt/rocm/share/amd_smi > "$sp/rocm_amdsmi.pth"; \
+    edit_so=$(find /usr/lib -name 'libedit.so.2' -print -quit 2>/dev/null || true); \
+    if [ -n "$edit_so" ]; then \
+      ln -sf libedit.so.2 "$(dirname "$edit_so")/libedit.so.0"; \
+      ldconfig; \
+    fi; \
     export LD_LIBRARY_PATH="/opt/rocm/lib:/opt/rocm/lib/llvm/lib:${LD_LIBRARY_PATH:-}"; \
     "${STACK_VENV}/bin/python" -c "import torch, triton, vllm, amdsmi; print('STACK_IMPORT_OK', torch.__version__, triton.__version__, vllm.__version__)"
 

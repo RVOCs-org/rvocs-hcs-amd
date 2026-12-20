@@ -42,8 +42,9 @@ PIP="${VENV_STACK}/bin/pip"
 
 ensure_venv() {
   if [ ! -x "$PY" ]; then
-    log "creating venv: $VENV_STACK"
-    run python3 -m venv "$VENV_STACK"
+    local py="${PYTHON_BIN:-python3}"
+    log "creating venv: $VENV_STACK (interpreter: $py)"
+    run "$py" -m venv "$VENV_STACK"
     run "$PIP" install -q -U pip
   fi
 }
@@ -336,10 +337,13 @@ install_runtime_deps() {
   # xgrammar has no riscv64 wheel on either index, so it is always a source
   # build; apache-tvm-ffi comes from RuyiRepo when that succeeded above.
   if [ "${RUYI_PREINSTALL_OK:-0}" = 1 ]; then
-    run "$PIP" install --index-url "$idx" xgrammar \
+    # GCC 16 false-positive -Werror=array-bounds in xgrammar; use system GCC 15.
+    run env CXX=/usr/bin/g++-15 CC=/usr/bin/gcc-15 CXXFLAGS="-Wno-array-bounds ${CXXFLAGS:-}" \
+      "$PIP" install --index-url "$idx" xgrammar \
       || warn "xgrammar install failed -- vLLM import of parser/harmony will fail"
   else
-    run "$PIP" install --index-url "$idx" apache-tvm-ffi xgrammar \
+    run env CXX=/usr/bin/g++-15 CC=/usr/bin/gcc-15 CXXFLAGS="-Wno-array-bounds ${CXXFLAGS:-}" \
+      "$PIP" install --index-url "$idx" apache-tvm-ffi xgrammar \
       || warn "xgrammar/tvm_ffi install failed -- vLLM import of parser/harmony will fail"
   fi
 }

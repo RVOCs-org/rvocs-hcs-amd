@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "kit": "fedora45-v0.1.0",
+  "tag": "fedora45-v0.1.0",
+  "branch": "fedora/v0.1.0",
+  "source_repository": "https://github.com/RVOCs-org/rvocs-hcs-amd.git",
+  "validated_build_host": {
+    "os": "Fedora Linux",
+    "version": "45 (Forty Five Prerelease)",
+    "version_id": "45",
+    "arch": "riscv64",
+    "kernel": "7.2.11-300.rv64.fc45.riscv64",
+    "glibc": "2.44",
+    "gcc": "16.1.1-4",
+    "gcc15": "15.3.1-1",
+    "python": {
+      "path": "/usr/bin/python3.14",
+      "version": "3.14.7"
+    }
+  },
+  "target": {
+    "os": "ubuntu:26.04",
+    "architecture": "riscv64",
+    "gpu": "r9700",
+    "gfx": "gfx1201",
+    "gfx_family": "gfx120X-all"
+  },
+  "rocm": {
+    "version": "10.0.0",
+    "therock_ref": "therock-10.0",
+    "therock_commit": "16adc4d875fd4f65ea23c7c84e1c66706fde3047"
+  },
+  "framework_sources": {
+    "pytorch": {
+      "url": "https://github.com/pytorch/pytorch.git",
+      "ref": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+      "version": "2.13.0a0"
+    },
+    "torchvision": {
+      "url": "https://github.com/pytorch/vision.git",
+      "ref": "v0.28.0",
+      "version": "0.28.0"
+    },
+    "triton": {
+      "url": "https://github.com/triton-lang/triton.git",
+      "ref": "5f3f125e8f63c24613f1f73b937442864f263f94",
+      "version": "3.7.0"
+    },
+    "vllm": {
+      "url": "https://github.com/vllm-project/vllm.git",
+      "ref": "98dff2a81d747d1dba01a47f939f48c3526d4206",
+      "version": "0.29.0"
+    }
+  },
+  "wheelhouse": {
+    "asset": "rvocs-fedora45-v0.1.0-wheelhouse-cp314-riscv64.tar.zst",
+    "archive_sha256": "4d969ebc9230152c9b7a19a6d5f39fc6b39cd24468ba1e36265ad489bd2e7bac",
+    "compressed_size_bytes": 458959349,
+    "python_tag": "cp314",
+    "platform_tag": "linux_riscv64",
+    "wheels": [
+      {
+        "file": "torch-2.13.0a0+gitcf30153-cp314-cp314-linux_riscv64.whl",
+        "sha256": "7400f9938d465dba9f82fca41655f486322f36a8c8efdd19540c2899aaa0dd8f",
+        "size_bytes": 148659800
+      },
+      {
+        "file": "torchvision-0.28.0+8fb8771-cp314-cp314-linux_riscv64.whl",
+        "sha256": "370a52ce444edb8f239e71c279800d415ca8c6ea6b57ac30a0d956539ab50c8e",
+        "size_bytes": 1240840
+      },
+      {
+        "file": "triton-3.7.0+git5f3f125e-cp314-cp314-linux_riscv64.whl",
+        "sha256": "d9ae9236720d45673817042c6c8e37c3bb2cca83539c24c8c7bf31cb4da6822d",
+        "size_bytes": 270587588
+      },
+      {
+        "file": "vllm-0.1.dev1+g98dff2a81.rocm100-cp314-cp314-linux_riscv64.whl",
+        "sha256": "95d1e6103d937c0718ff915160cf00bfb176ea6cece6acb8d7bcaafac24b1e81",
+        "size_bytes": 43598366
+      }
+    ]
+  },
+  "default_image_tag": "rvocs-vllm-therock10.0-r9700-riscv64:fedora45-v0.1.0"
+}

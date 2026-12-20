@@ -100,6 +100,9 @@ BUILD_ARGS=(
   --build-arg GFX_FAMILY="$GPU_FAMILY"
   --build-arg ROCM_VERSION="$ROCM_VERSION"
   --build-arg TARGET_ARCH="$ARCH"
+  --build-arg RVOCS_VERSION="${RVOCS_VERSION:-$AMDG_VERSION}"
+  --build-arg BUILD_KIT_VERSION="${BUILD_KIT_VERSION:-unknown}"
+  --build-arg BUILD_HOST_OS="${BUILD_HOST_OS:-unknown}"
 )
 
 if [ "$IMAGE_KIND" = vllm ]; then

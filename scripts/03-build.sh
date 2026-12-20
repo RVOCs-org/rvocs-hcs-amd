@@ -328,6 +328,24 @@ else
   run cmake -B "$THEROCK_BUILD" -GNinja "$SRC_TREE" "${CMAKE_ARGS[@]}"
 fi
 
+# riscv64/Fedora 45: host GCC 16.1 miscompiles the LLVM 23 optimizer (built
+# clang-23 -O2 crashes in BlockFrequencyAnalysis/globalopt even on a trivial
+# kernel). Build amd-llvm with GCC 15 instead. TheRock regenerates
+# _toolchain.cmake from the top-level compiler on every outer reconfigure, so
+# enforce the override after each configure step (other subprojects stay on
+# the system compiler).
+if [ "${DRY_RUN:-0}" != 1 ] && [ "$ARCH" = riscv64 ] && [ -x /usr/bin/gcc-15 ] && [ -x /usr/bin/g++-15 ]; then
+  _llvm_tc="$THEROCK_BUILD/compiler/amd-llvm/_toolchain.cmake"
+  if [ -f "$_llvm_tc" ]; then
+    _cur_cc="$(sed -n 's/^set(CMAKE_C_COMPILER "\(.*\)")$/\1/p' "$_llvm_tc" | head -1)"
+    _cur_cxx="$(sed -n 's/^set(CMAKE_CXX_COMPILER "\(.*\)")$/\1/p' "$_llvm_tc" | head -1)"
+    if [ "$_cur_cc" != "/usr/bin/gcc-15" ] || [ "$_cur_cxx" != "/usr/bin/g++-15" ]; then
+      sed -i 's#^set(CMAKE_C_COMPILER ".*")$#set(CMAKE_C_COMPILER "/usr/bin/gcc-15")#; s#^set(CMAKE_CXX_COMPILER ".*")$#set(CMAKE_CXX_COMPILER "/usr/bin/g++-15")#' "$_llvm_tc"
+      log "amd-llvm host compiler forced to gcc-15/g++-15 in $_llvm_tc (GCC 16 miscompiles LLVM 23 optimizer)"
+    fi
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # build
 # ---------------------------------------------------------------------------
@@ -340,6 +358,10 @@ if [ "$DRY_RUN" != 1 ]; then
   mem_gb=$(awk '/MemAvailable/{printf "%d",$2/1024/1024}' /proc/meminfo)
   safe_jobs=$(( mem_gb * 80 / 100 / 3 ))
   [ "$safe_jobs" -lt 4 ] && safe_jobs=4
+  if [ -n "${RVOCS_SAFE_JOBS_OVERRIDE:-}" ]; then
+    log "memory clamp override: safe_jobs=$safe_jobs -> $RVOCS_SAFE_JOBS_OVERRIDE (RVOCS_SAFE_JOBS_OVERRIDE; flang cap=${FLANG_COMPILE_JOBS}, link cap=${LLVM_LINK_JOBS})"
+    safe_jobs="$RVOCS_SAFE_JOBS_OVERRIDE"
+  fi
   if [ "$JOBS" -gt "$safe_jobs" ]; then
     log "clamp parallel $JOBS -> $safe_jobs (MemAvailable ${mem_gb}G, ~3G per compiler)"
     JOBS=$safe_jobs

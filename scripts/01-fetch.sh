@@ -43,10 +43,11 @@ fetch_sources_mode() {
 
   # ---- build-time Python environment (TheRock's fetch/build tooling needs it) ----
   local venv="$WORK_DIR/venv"
+  local py="${PYTHON_BIN:-python3}"
   if [ "$DRY_RUN" != 1 ]; then
     if [ ! -x "$venv/bin/python" ]; then
-      log "creating the build venv: $venv"
-      python3 -m venv "$venv"
+      log "creating the build venv: $venv (interpreter: $py)"
+      "$py" -m venv "$venv"
       "$venv/bin/pip" install -q -U pip
     fi
     if [ -f "$SRC_TREE/requirements.txt" ]; then
@@ -54,7 +55,7 @@ fetch_sources_mode() {
       "$venv/bin/pip" install -q -r "$SRC_TREE/requirements.txt"
     fi
   else
-    printf '  [dry-run] python3 -m venv %s && pip install -r %s/requirements.txt\n' "$venv" "$SRC_TREE"
+    printf '  [dry-run] %s -m venv %s && pip install -r %s/requirements.txt\n' "$py" "$venv" "$SRC_TREE"
   fi
 
   # ---- component sources (TheRock's own submodules plus upstream patches) ----
@@ -74,21 +75,22 @@ fetch_sources_mode() {
     run git -C "$SRC_TREE" config lfs.fetchexclude "*" 2>/dev/null || true
   fi
   export GIT_LFS_SKIP_SMUDGE=1
+  local fetch_jobs="${FETCH_JOBS:-16}"
 
   log "fetching TheRock component sources (fetch_sources.py, about 30GB on first run)..."
   if [ "$DRY_RUN" = 1 ]; then
     printf '  [dry-run] cd %s && %s ./build_tools/fetch_sources.py\n' "$SRC_TREE" "$venv/bin/python"
   else
-    if ! ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py ); then
+    if ! ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py --jobs "$fetch_jobs" ); then
       # Known issue: gh-proxy truncates large repositories (the full rocm-libraries
       # pack is around 9 GB) mid-transfer; git reports "did not receive expected
       # object / invalid index-pack output" and clones cannot be resumed. Fallback:
       # shallow-clone those submodules (--depth 1); the build only needs the pinned
       # commit to exist.
       warn "fetch_sources.py failed (truncation of large packs is a known issue) -> falling back to shallow clones"
-      ( cd "$SRC_TREE" && git submodule update --init --depth 1 --recursive ) \
+      ( cd "$SRC_TREE" && git submodule update --init --depth 1 --recursive --jobs "$fetch_jobs" ) \
         || die "shallow-clone fallback failed (network?)"
-      ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py ) \
+      ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py --jobs "$fetch_jobs" ) \
         || die "fetch_sources.py failed a second time"
     fi
     echo "$pin" > "$stamp"
@@ -159,37 +161,94 @@ fetch_prebuilt_mode() {
 #    Only needed when building the Python stack from source; x86_64 pip mode
 #    skips this entirely.
 # ===========================================================================
+fetch_one_framework_source() {
+  local name="$1"
+  local dir url ref fetched ok target head
+  dir="$(src_dir "$name")"
+  url="$(src_url "$name")"
+  ref="$(src_ref "$name")"
+  [ -n "$url" ] || die "config/sources.sh does not define source: $name"
+
+  log "[$name] fetching $url @ $ref"
+  if [ ! -d "$dir/.git" ]; then
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    git -C "$dir" init -q
+    git -C "$dir" remote add origin "$url"
+  else
+    git -C "$dir" remote set-url origin "$url"
+  fi
+
+  fetched=0
+  if git -C "$dir" rev-parse --verify --quiet "${ref}^{commit}" >/dev/null 2>&1; then
+    log "[$name] pinned ref already present locally"
+  else
+    ok=0
+    for i in 1 2 3 4 5 6; do
+      rm -f "$dir/.git/index.lock" "$dir/.git/shallow.lock" "$dir/.git/FETCH_HEAD.lock"
+      if timeout 300 git -C "$dir" fetch --depth 1 --filter=blob:none origin "$ref"; then
+        ok=1
+        fetched=1
+        break
+      fi
+      warn "[$name] fetch attempt $i failed; retrying in 5s"
+      sleep 5
+    done
+    [ "$ok" = 1 ] || die "[$name] fetch failed after retries"
+  fi
+
+  if [ "$fetched" = 1 ]; then target="FETCH_HEAD"; else target="$ref"; fi
+  ok=0
+  for i in 1 2 3 4 5 6 7 8; do
+    rm -f "$dir/.git/index.lock"
+    if timeout 420 git -C "$dir" checkout -q -f "$target" >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+    warn "[$name] checkout attempt $i failed (network/lazy blob?); retrying in 5s"
+    sleep 5
+  done
+  [ "$ok" = 1 ] || die "[$name] checkout failed after retries"
+
+  head=$(git -C "$dir" rev-parse HEAD 2>/dev/null || echo "?")
+  log "[$name] @ ${head:0:12} ($ref)"
+  printf '%s=%s\n' "$name" "$head" > "$SRC_ROOT/.pin-$name.tmp"
+}
+
 fetch_framework_sources() {
   [ "$IMAGE_KIND" = vllm ] || { log "the runtime image needs no framework sources, skipping"; return 0; }
   [ "$WHEEL_MODE" = source ] || { log "wheel-mode=pip needs no framework sources, skipping"; return 0; }
+  if [ "$DRY_RUN" = 1 ]; then
+    log "[dry-run] would fetch framework sources in parallel: ${SRC_ORDER[*]}"
+    return 0
+  fi
 
   mkdir -p "$SRC_ROOT"
-  [ "$DRY_RUN" = 1 ] || : > "$SOURCE_PINS.tmp"
-  local name dir url ref head
+  local name idx rc=0
+  local pids=()
+  log "fetching framework sources in parallel (shallow single-commit, lazy blobs): ${SRC_ORDER[*]}"
   for name in "${SRC_ORDER[@]}"; do
-    dir="$(src_dir "$name")"
-    url="$(src_url "$name")"
-    ref="$(src_ref "$name")"
-    [ -n "$url" ] || die "config/sources.sh does not define source: $name"
-
-    if [ ! -d "$dir/.git" ]; then
-      log "cloning $name <- $url"
-      run git clone --filter=blob:none --no-checkout "$url" "$dir"
-    else
-      log "$name already present, updating the remote"
-      run git -C "$dir" remote set-url origin "$url"
-    fi
-
-    log "  checkout $ref"
-    if ! run git -C "$dir" rev-parse --verify --quiet "${ref}^{commit}" >/dev/null; then
-      run git -C "$dir" fetch --tags origin || warn "fetch $name failed (network?)"
-    fi
-    run git -C "$dir" checkout -q "$ref" || die "$name cannot be checked out at $ref"
-    head=$(git -C "$dir" rev-parse HEAD 2>/dev/null || echo "?")
-    log "  $name @ ${head:0:12} ($ref)"
-    printf '%s=%s\n' "$name" "$head" >> "$SOURCE_PINS.tmp"
+    ( fetch_one_framework_source "$name" ) &
+    pids+=("$!")
   done
-  [ "$DRY_RUN" = 1 ] || mv -f "$SOURCE_PINS.tmp" "$SOURCE_PINS"
+  idx=0
+  for name in "${SRC_ORDER[@]}"; do
+    if wait "${pids[$idx]}"; then
+      :
+    else
+      warn "framework source failed: $name"
+      rc=1
+    fi
+    idx=$((idx + 1))
+  done
+  [ "$rc" = 0 ] || die "one or more framework sources failed to fetch"
+
+  : > "$SOURCE_PINS.tmp"
+  for name in "${SRC_ORDER[@]}"; do
+    cat "$SRC_ROOT/.pin-$name.tmp" >> "$SOURCE_PINS.tmp"
+    rm -f "$SRC_ROOT/.pin-$name.tmp"
+  done
+  mv -f "$SOURCE_PINS.tmp" "$SOURCE_PINS"
   log "framework sources ready: $SRC_ROOT"
 }
 
