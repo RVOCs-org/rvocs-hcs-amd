@@ -27,7 +27,6 @@ if [ -f "$MODEL_DIR/config.json" ]; then
   say "config max_position_embeddings=$MPE, using --max-model-len=$MAXLEN"
   [ "$MPE" -gt 32768 ] 2>/dev/null && say "  [warn] declared context $MPE is far above the tested $MAXLEN"
 fi
-GID_ARGS=(); for d in /dev/kfd /dev/dri/renderD128; do [ -e "$d" ] && GID_ARGS+=(--group-add "$(stat -c '%g' "$d")"); done
 cleanup(){ docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -37,7 +36,7 @@ trap cleanup EXIT
 #   "Free memory on device cuda:0 (5.34/31.86 GiB) ... less than desired 0.85".
 # Fail fast, name the culprit, and stop stale CI-owned containers.
 vram_mib() {
-  docker run --rm "${GID_ARGS[@]}" --device=/dev/kfd --device=/dev/dri \
+  docker run --rm --device=/dev/kfd --device=/dev/dri \
     --entrypoint /opt/rocm/bin/rocm-smi "$IMAGE" --showmeminfo vram 2>/dev/null |
   awk '/VRAM Total Memory \(B\)/ {t=$NF} /VRAM Total Used Memory \(B\)/ {u=$NF}
        END { if (t > 0) printf "%d %d\n", int(u/1048576), int(t/1048576) }'
@@ -77,7 +76,7 @@ say "== start vLLM ($IMAGE) model=$MN port=$PORT maxlen=$MAXLEN util=$GPU_UTIL m
 cleanup
 docker run -d --name "$NAME" \
   --device=/dev/kfd --device=/dev/dri --ipc=host --security-opt seccomp=unconfined \
-  "${GID_ARGS[@]}" -e HF_HUB_OFFLINE=1 -e TZ="${TZ:-Asia/Shanghai}" \
+  -e HF_HUB_OFFLINE=1 -e TZ="${TZ:-Asia/Shanghai}" \
   -v /etc/localtime:/etc/localtime:ro \
   -v "$MODEL_DIR":/models/"$MN":ro -v /home/ubuntu/.cache/vllm:/root/.cache \
   -p 127.0.0.1:"$PORT":8000 \

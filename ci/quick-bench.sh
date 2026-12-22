@@ -48,7 +48,7 @@ echo "[quick-bench] concurrency=$C image=$IMG model=$MDIR"
 if ! SUDO docker inspect "$NAME" >/dev/null 2>&1; then
   echo "[quick-bench] creating $NAME"
   SUDO docker run -d --name "$NAME" \
-    --device /dev/kfd --device /dev/dri --group-add video \
+    --device /dev/kfd --device /dev/dri \
     --security-opt seccomp=unconfined --shm-size 16g \
     -v "$(dirname "$MDIR")":/models:ro -v "$RES":/results \
     -v /home/ubuntu/.cache/vllm:/root/.cache \

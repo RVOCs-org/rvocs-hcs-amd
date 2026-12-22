@@ -25,7 +25,6 @@ ls -l /dev/kfd /dev/dri/renderD*
 ```bash
 docker run -d --name vllm \
   --device=/dev/kfd --device=/dev/dri \
-  --group-add video --group-add render \
   --security-opt seccomp=unconfined \
   --network=host --ipc=host --shm-size 16g \
   -v /models:/models:ro \
@@ -42,7 +41,6 @@ entrypoint 已执行 `vllm serve`；命令行只需传入 `serve`/`bench` 子命
 ```bash
 docker run -d --name vllm-bench \
   --device=/dev/kfd --device=/dev/dri \
-  --group-add video --group-add render \
   --security-opt seccomp=unconfined \
   --network=host --ipc=host --shm-size 16g \
   -v /models:/models \

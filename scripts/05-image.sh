@@ -138,7 +138,7 @@ if [ "$IMAGE_KIND" = vllm ]; then
 
 Deploy example (on the target host; requires the amdgpu driver and a model directory):
   docker run -d --name vllm --network=host --ipc=host \\
-    --device=/dev/kfd --device=/dev/dri --group-add video --group-add render \\
+    --device=/dev/kfd --device=/dev/dri \\
     --security-opt seccomp=unconfined \\
     -v /models:/models:ro \\
     -e MODEL_PATH=$VLLM_DEFAULT_MODEL -e PORT=8000 \\
@@ -152,7 +152,7 @@ else
 
 Run example (on the target host):
   docker run --rm -it --device=/dev/kfd --device=/dev/dri \\
-    --ipc=host --group-add video --group-add render \\
+    --ipc=host \\
     --security-opt seccomp=unconfined $IMAGE_TAG rocminfo
 EOF
 fi

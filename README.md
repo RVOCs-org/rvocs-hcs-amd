@@ -74,7 +74,7 @@ git clone <this-repo> && cd rvocs-hcs-amd
 
 ```bash
 docker run -d --name vllm --network=host --ipc=host \
-  --device=/dev/kfd --device=/dev/dri --group-add video --group-add render \
+  --device=/dev/kfd --device=/dev/dri \
   --security-opt seccomp=unconfined \
   -v /models:/models:ro -e MODEL_PATH=/models/Qwen3.5-9B \
   rvocs-vllm-therock10.0-r9700-<arch>:<version>
