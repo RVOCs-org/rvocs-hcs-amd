@@ -1,4 +1,3 @@
 # triton patch series (applied in order with git apply)
-# Exported from upstream commits with git format-patch; submodule gitlinks and .gitmodules are stripped
-6001-triton-depends-on-llvm-riscv-module.patch
-6002-port-triton-to-llvm-mlir-23-amd-llvm-shipped-by-th.patch
+# Exported from the patched workspace with: git add -A && git diff --cached HEAD
+6001-triton-3-8-0-riscv64-adaptations.patch
