@@ -39,7 +39,7 @@ STAMP="$THEROCK_BUILD/.rvocs-inputs"
 if [ -f "$SCRIPT_DIR/../ci/lib/inputs.sh" ]; then
   # shellcheck source=../ci/lib/inputs.sh
   source "$SCRIPT_DIR/../ci/lib/inputs.sh"
-  FP="$(stage_fp "$REPO_ROOT" build "$SRC_TREE")-${COMPONENTS}-${GPU_TARGET}-${THEROCK_EXTRA_ARGS:-}"
+  FP="$(stage_key_of "$REPO_ROOT" build "$PLAN_FP" "$SRC_TREE")"
 fi
 if [ "${RVOCS_PRINT_FP:-0}" = 1 ]; then printf 'FP=%s\n' "$FP"; exit 0; fi
 # ---------------------------------------------------------------------------
@@ -119,11 +119,10 @@ CMAKE_ARGS=(
 )
 CMAKE_ARGS+=( "${THEROCK_CMAKE_ARGS[@]}" )
 
-# riscv64: test targets must be off. BUILD_TESTING=ON pulls in gtest static
-# libraries, which triggers a clang/lld bug with GCC-built COMDAT plus exception
-# table sections (ld.lld: relocation refers to a symbol in a discarded section
-# .LEHB/.LEHE). Set THEROCK_BUILD_TESTING=1 to force tests on when needed.
-if [ "$ARCH" = riscv64 ] && [ "${THEROCK_BUILD_TESTING:-0}" != 1 ]; then
+# Test targets are off when the arch profile says so (riscv64: BUILD_TESTING=ON
+# pulls in gtest static libraries, which triggers a clang/lld bug with GCC-built
+# COMDAT plus exception table sections). Force tests on with THEROCK_BUILD_TESTING=1.
+if [ "$(arch_get "$ARCH" build_testing)" = OFF ] && [ "${THEROCK_BUILD_TESTING:-0}" != 1 ]; then
   CMAKE_ARGS+=( -DBUILD_TESTING=OFF )
 fi
 
@@ -190,20 +189,17 @@ if [ "${DRY_RUN:-0}" != 1 ] && [ -f "$THEROCK_BUILD/CMakeCache.txt" ]; then
 fi
 
 # ccache (optional, speeds up repeated builds significantly)
-# Disabled by default on riscv64: the combination of ccache's --offload-compress
-# with amdclang device code is unverified on riscv and the validated build does
-# not use it. Force it with USE_CCACHE=1.
+# Default comes from the arch profile (riscv64: 0, x86_64/aarch64: 1);
+# USE_CCACHE=0|1 overrides.
 CCACHE_ON=0
 if command -v ccache >/dev/null 2>&1; then
   case "${USE_CCACHE:-auto}" in
     0|off|no)  CCACHE_ON=0 ;;
     1|on|yes)  CCACHE_ON=1 ;;
-    *)         [ "$ARCH" = riscv64 ] && CCACHE_ON=0 || CCACHE_ON=1 ;;
+    *)         [ "$(arch_get "$ARCH" ccache_default)" = 1 ] && CCACHE_ON=1 || CCACHE_ON=0 ;;
   esac
-fi
-if [ "$CCACHE_ON" = 1 ] && [ "$ARCH" = riscv64 ] && [ "${USE_CCACHE:-auto}" = auto ]; then
-  log "ccache stays disabled by default on riscv64 (USE_CCACHE=1 forces it)"
-  CCACHE_ON=0
+elif [ "${USE_CCACHE:-auto}" = 1 ]; then
+  warn "USE_CCACHE=1 but ccache is not installed (install: $(pkg_hint ccache))"
 fi
 if [ "$CCACHE_ON" = 1 ]; then
   if [ -f "$SRC_TREE/build_tools/setup_ccache.py" ]; then
@@ -306,6 +302,17 @@ if [ -n "${THEROCK_IGNORE_HOST_ROCM:-1}" ]; then
 fi
 
 CACHE="$THEROCK_BUILD/CMakeCache.txt"
+# The TheRock build directory is shared across combos (single source tree). A
+# build directory belongs to one combo/plan: mixing toolchains or distro
+# profiles produces invalid objects. Record the owning plan and refuse to
+# silently reuse it for a different plan.
+COMBO_STAMP="$THEROCK_BUILD/.rvocs-plan"
+if [ -f "$COMBO_STAMP" ] && [ "$(cat "$COMBO_STAMP" 2>/dev/null)" != "$PLAN_FP" ]; then
+  die "build directory $THEROCK_BUILD belongs to another plan/combo ($(cat "$COMBO_STAMP")).
+   Current combo=$COMBO plan=$PLAN_FP. Run:
+      scripts/tools/baseline.sh clean --yes     # removes build/ (sources and patches are kept)
+   then run --stage build again, or use a separate work directory."
+fi
 if [ -f "$CACHE" ]; then
   cached_family=$(sed -n 's/^THEROCK_AMDGPU_FAMILIES[^=]*=//p' "$CACHE" | head -1)
   if [ -n "$cached_family" ] && [ "$cached_family" != "$GPU_FAMILY" ]; then
@@ -327,6 +334,25 @@ else
   log "  ${CMAKE_ARGS[*]}"
   run cmake -B "$THEROCK_BUILD" -GNinja "$SRC_TREE" "${CMAKE_ARGS[@]}"
 fi
+if [ "$DRY_RUN" != 1 ]; then
+  printf '%s\n' "$PLAN_FP" > "$COMBO_STAMP"
+fi
+
+# Distro-specific host compiler override for amd-llvm (profile keys llvm_cc /
+# llvm_cxx; e.g. Fedora 45: GCC 16 miscompiles the LLVM 23 optimizer -> gcc-15).
+# Runs after every configure because TheRock regenerates _toolchain.cmake.
+if [ "$DRY_RUN" != 1 ] && [ -n "$LLVM_CC$LLVM_CXX" ]; then
+  _llvm_tc="$THEROCK_BUILD/compiler/amd-llvm/_toolchain.cmake"
+  if [ -f "$_llvm_tc" ]; then
+    if _out="$(bash "$SCRIPT_DIR/tools/llvm-host-compiler.sh" "$_llvm_tc" "$LLVM_CC" "$LLVM_CXX" 2>&1)"; then
+      [ -n "$_out" ] && log "$_out"
+    else
+      warn "amd-llvm host compiler override failed: $_out"
+    fi
+  else
+    warn "amd-llvm _toolchain.cmake not found at $_llvm_tc (compiler override skipped)"
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # build
@@ -340,6 +366,10 @@ if [ "$DRY_RUN" != 1 ]; then
   mem_gb=$(awk '/MemAvailable/{printf "%d",$2/1024/1024}' /proc/meminfo)
   safe_jobs=$(( mem_gb * 80 / 100 / 3 ))
   [ "$safe_jobs" -lt 4 ] && safe_jobs=4
+  if [ -n "${RVOCS_SAFE_JOBS_OVERRIDE:-}" ]; then
+    log "memory clamp override: safe_jobs=$safe_jobs -> $RVOCS_SAFE_JOBS_OVERRIDE (RVOCS_SAFE_JOBS_OVERRIDE)"
+    safe_jobs="$RVOCS_SAFE_JOBS_OVERRIDE"
+  fi
   if [ "$JOBS" -gt "$safe_jobs" ]; then
     log "clamp parallel $JOBS -> $safe_jobs (MemAvailable ${mem_gb}G, ~3G per compiler)"
     JOBS=$safe_jobs

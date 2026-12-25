@@ -43,10 +43,11 @@ fetch_sources_mode() {
 
   # ---- build-time Python environment (TheRock's fetch/build tooling needs it) ----
   local venv="$WORK_DIR/venv"
+  local py="${PYTHON_BIN:-python3}"
   if [ "$DRY_RUN" != 1 ]; then
     if [ ! -x "$venv/bin/python" ]; then
-      log "creating the build venv: $venv"
-      python3 -m venv "$venv"
+      log "creating the build venv: $venv (interpreter: $py)"
+      "$py" -m venv "$venv"
       "$venv/bin/pip" install -q -U pip
     fi
     if [ -f "$SRC_TREE/requirements.txt" ]; then
@@ -54,7 +55,7 @@ fetch_sources_mode() {
       "$venv/bin/pip" install -q -r "$SRC_TREE/requirements.txt"
     fi
   else
-    printf '  [dry-run] python3 -m venv %s && pip install -r %s/requirements.txt\n' "$venv" "$SRC_TREE"
+    printf '  [dry-run] %s -m venv %s && pip install -r %s/requirements.txt\n' "$py" "$venv" "$SRC_TREE"
   fi
 
   # ---- component sources (TheRock's own submodules plus upstream patches) ----
@@ -74,21 +75,22 @@ fetch_sources_mode() {
     run git -C "$SRC_TREE" config lfs.fetchexclude "*" 2>/dev/null || true
   fi
   export GIT_LFS_SKIP_SMUDGE=1
+  local fetch_jobs="${FETCH_JOBS:-16}"
 
   log "fetching TheRock component sources (fetch_sources.py, about 30GB on first run)..."
   if [ "$DRY_RUN" = 1 ]; then
-    printf '  [dry-run] cd %s && %s ./build_tools/fetch_sources.py\n' "$SRC_TREE" "$venv/bin/python"
+    printf '  [dry-run] cd %s && %s ./build_tools/fetch_sources.py --jobs %s\n' "$SRC_TREE" "$venv/bin/python" "$fetch_jobs"
   else
-    if ! ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py ); then
+    if ! ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py --jobs "$fetch_jobs" ); then
       # Known issue: gh-proxy truncates large repositories (the full rocm-libraries
       # pack is around 9 GB) mid-transfer; git reports "did not receive expected
       # object / invalid index-pack output" and clones cannot be resumed. Fallback:
       # shallow-clone those submodules (--depth 1); the build only needs the pinned
       # commit to exist.
       warn "fetch_sources.py failed (truncation of large packs is a known issue) -> falling back to shallow clones"
-      ( cd "$SRC_TREE" && git submodule update --init --depth 1 --recursive ) \
+      ( cd "$SRC_TREE" && git submodule update --init --depth 1 --recursive --jobs "$fetch_jobs" ) \
         || die "shallow-clone fallback failed (network?)"
-      ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py ) \
+      ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py --jobs "$fetch_jobs" ) \
         || die "fetch_sources.py failed a second time"
     fi
     echo "$pin" > "$stamp"

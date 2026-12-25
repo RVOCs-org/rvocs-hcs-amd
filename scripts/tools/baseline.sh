@@ -78,9 +78,9 @@ cmd_status() {
   echo "build dir   : $([ -d "$THEROCK_BUILD" ] && du -sh "$THEROCK_BUILD" | awk '{print $1}' || echo '(none)')"
   echo "artifacts   : $([ -d "$DIST_DIR" ] && du -sh "$DIST_DIR" | awk '{print $1}' || echo '(none)')"
   if is_porting_branch; then
-    echo "patch layer : patches/$ARCH  ($(patch_components | tr '\n' ' '))"
+    echo "patch layer : $(patch_root)  ($(patch_components | tr '\n' ' '))"
   else
-    echo "patch layer : none (master)"
+    echo "patch layer : none (patches/ missing)"
   fi
 }
 

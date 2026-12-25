@@ -20,16 +20,37 @@ ARG GFX_TARGET=gfx1201
 ARG GFX_FAMILY=gfx120X-all
 ARG ROCM_VERSION=unknown
 ARG TARGET_ARCH=unknown
+ARG RVOCS_VERSION=unknown
+ARG BUILD_KIT_VERSION=unknown
+ARG BUILD_HOST_OS=unknown
+ARG RVOCS_COMBO=unknown
+ARG RVOCS_BASELINE=unknown
+ARG RVOCS_IMAGE_OS=unknown
+ARG RVOCS_PLAN_FP=unknown
 ARG STACK_VENV=/opt/venv-torch
 ARG HOST_VENV_PREFIX=/work/venv-stack
 ARG WITH_GCC=0
 ARG RCCL_FIX=0
+ARG VENV_PYTHON_RELINK=0
+ARG LIBEDIT_COMPAT=0
+ARG RELINK_PYTHON=/usr/bin/python3.14
 ARG VLLM_DEFAULT_MODEL=/models/Qwen3.5-9B
 ARG VLLM_DEFAULT_PORT=8000
 
 LABEL org.opencontainers.image.title="AMD ROCm + vLLM (rvocs-hcs-amd)" \
       org.opencontainers.image.description="vLLM inference image for ${GFX_TARGET} (${GFX_FAMILY}), ROCm ${ROCM_VERSION}, built from TheRock" \
-      org.opencontainers.image.version="${ROCM_VERSION}" \
+      org.opencontainers.image.version="${RVOCS_VERSION}" \
+      org.rvocs.recipe="rvocs-hcs-amd" \
+      org.rvocs.arch="${TARGET_ARCH}" \
+      org.rvocs.baseline="${RVOCS_BASELINE}" \
+      org.rvocs.combo="${RVOCS_COMBO}" \
+      org.rvocs.distro-buildhost="${BUILD_HOST_OS}" \
+      org.rvocs.image-os="${RVOCS_IMAGE_OS}" \
+      org.rvocs.gpu="${GFX_TARGET}" \
+      org.rvocs.plan-fp="${RVOCS_PLAN_FP}" \
+      org.rvocs.upstream.rocm="${ROCM_VERSION}" \
+      org.rvocs.build.kit.version="${BUILD_KIT_VERSION}" \
+      amd.therock.rocm.version="${ROCM_VERSION}" \
       amd.therock.gfx="${GFX_TARGET}" \
       amd.therock.family="${GFX_FAMILY}" \
       amd.therock.arch="${TARGET_ARCH}"
@@ -37,58 +58,13 @@ LABEL org.opencontainers.image.title="AMD ROCm + vLLM (rvocs-hcs-amd)" \
 ENV DEBIAN_FRONTEND=noninteractive
 
 # ---------------------------------------------------------------------------
-# Runtime dependencies: system libraries ROCm needs plus image decoding for
-# vLLM/torchvision
-#
-# A few of these look like build-time dependencies but are actually required at
-# runtime:
-#   libgcc-15-dev : triton's AMD backend JIT-compiles hip_utils.c at import time
-#                   with /opt/rocm/lib/llvm/bin/clang, and linking needs
-#                   libgcc_s.so (the dev symlink; the runtime package libgcc-s1
-#                   does not ship it). Without it the error is
-#                   "ld.lld: unable to find library -lgcc_s", which shows up as a
-#                   failing model-architecture inspect subprocess and a server
-#                   that never starts.
-#   libtiff6/libjpeg62-turbo/... : runtime dependencies of Pillow 13's _imaging
-#   (On Ubuntu 26.04 libxml2 became libxml2-16 and libjpeg-turbo8 became
-#    libjpeg62-turbo, hence installing package by package: a missing single name
-#    does not break the whole command.)
+# Runtime dependencies: installed by the distro profile's install fragment
+# (docker/distro/<image_os>.install, copied to /tmp/distro-install.sh).
+# Reasons behind individual packages are documented in that fragment; the
+# fragment is selected by config/image/<image_os>.sh, not by this Dockerfile.
 # ---------------------------------------------------------------------------
-RUN set -eux; \
-    command -v apt-get >/dev/null 2>&1 || { echo "only apt-based base images are supported" >&2; exit 1; }; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
-        python3 python3-dev \
-        libnuma1 libedit2 libelf1 libdrm2 libpciaccess0 libzstd1 zlib1g \
-        libgomp1 libtinfo6 ca-certificates libstdc++6 libopenblas0 \
-        libblis4 libbsd0; \
-    # libopenblas0: torch built against the host OpenBLAS (DT_NEEDED
-    # libopenblas.so.0). The host satisfied it from apt; the image must too,
-    # otherwise "import torch" dies with
-    #   ImportError: libopenblas.so.0: cannot open shared object file \
-    apt-get update; \
-    for p in libxml2-16 libfabric1 \
-             libtiff6 libjpeg62-turbo libjpeg-turbo8 libpng16-16 libwebp7 libwebpdemux2 \
-             liblcms2-2 libopenjp2-7 libfreetype6 libdeflate0 libjbig0 libxcb1 \
-             libgcc-15-dev libgcc-14-dev \
-             libevent-core-2.1-7t64 libevent-pthreads-2.1-7t64 libhwloc15 \
-             libnl-3-200 libnl-route-3-200 libudev1 libmunge2 libpmix2t64 \
-             libucc1 libucx0 libibverbs1 librdmacm1t64 ibverbs-providers; do \
-      apt-get install -y --no-install-recommends "$p" || echo "[apt] skip $p"; \
-    done; \
-    if [ "$WITH_GCC" = "1" ]; then apt-get install -y --no-install-recommends gcc g++; fi; \
-    rm -rf /var/lib/apt/lists/*; \
-    python3 -V
-
-# torch's libtorch_cpu.so is built with USE_MPI=1 and lists libmpi.so.40 in
-# DT_NEEDED; install it in a separate strict step so it cannot be swallowed by
-# --ignore-missing together with the optional packages above
-RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends libopenmpi40; \
-    rm -rf /var/lib/apt/lists/*; \
-    ldconfig; \
-    ldconfig -p | grep -q libmpi.so.40
+COPY distro-install.sh /tmp/distro-install.sh
+RUN WITH_GCC="$WITH_GCC" bash /tmp/distro-install.sh vllm
 
 # ---------------------------------------------------------------------------
 # ROCm userspace (including .kpack device code)
@@ -115,12 +91,28 @@ RUN set -eux; \
 # ---------------------------------------------------------------------------
 COPY venv-torch/ ${STACK_VENV}/
 RUN set -eux; \
+    if [ "$VENV_PYTHON_RELINK" = "1" ]; then \
+      test -x "$RELINK_PYTHON"; \
+      ln -sf "$RELINK_PYTHON" "${STACK_VENV}/bin/python3"; \
+      ln -sf python3 "${STACK_VENV}/bin/python"; \
+      ln -sf python3 "${STACK_VENV}/bin/python${RELINK_PYTHON##*/python}"; \
+      sed -i 's|^home = .*|home = /usr/bin|' "${STACK_VENV}/pyvenv.cfg"; \
+      sed -i "s|^executable = .*|executable = ${RELINK_PYTHON}|" "${STACK_VENV}/pyvenv.cfg"; \
+      sed -i "s|^command = .*|command = ${RELINK_PYTHON} -m venv ${STACK_VENV}|" "${STACK_VENV}/pyvenv.cfg"; \
+    fi; \
     if [ "$HOST_VENV_PREFIX" != "$STACK_VENV" ]; then \
       grep -rlZ "^#!${HOST_VENV_PREFIX}" "${STACK_VENV}/bin" 2>/dev/null \
         | xargs -0 -r sed -i "1s|^#!${HOST_VENV_PREFIX}|#!${STACK_VENV}|" || true; \
     fi; \
     sp=$(ls -d "${STACK_VENV}"/lib/python3*/site-packages); \
     echo /opt/rocm/share/amd_smi > "$sp/rocm_amdsmi.pth"; \
+    if [ "$LIBEDIT_COMPAT" = "1" ]; then \
+      edit_so=$(find /usr/lib -name 'libedit.so.2' -print -quit 2>/dev/null || true); \
+      if [ -n "$edit_so" ]; then \
+        ln -sf libedit.so.2 "$(dirname "$edit_so")/libedit.so.0"; \
+        ldconfig; \
+      fi; \
+    fi; \
     export LD_LIBRARY_PATH="/opt/rocm/lib:/opt/rocm/lib/llvm/lib:${LD_LIBRARY_PATH:-}"; \
     "${STACK_VENV}/bin/python" -c "import torch, triton, vllm, amdsmi; print('STACK_IMPORT_OK', torch.__version__, triton.__version__, vllm.__version__)"
 

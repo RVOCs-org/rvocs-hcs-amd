@@ -49,7 +49,9 @@ echo "target=$GITHUB_SHA  $(git log -1 --format='%s' "$GITHUB_SHA")"
 bash ci/ci-sync.sh || fail sync
 
 TS="$(date +%m-%d-%H-%M)"                        # 本地时间；本地名与推送名共用同一后缀
-TAG="rvocs-vllm-therock10.0-r9700-riscv64:ci-$TS"   # 本地构建镜像名: ...:ci-12-02-11-02
+IMG_REPO="$(./scripts/build.sh --show-plan --arch riscv64 --gpu r9700 --print image-repo 2>/dev/null || true)"
+IMG_REPO="${IMG_REPO:-rvocs-vllm-therock-r9700-riscv64}"
+TAG="${IMG_REPO}:ci-$TS"   # 本地构建镜像名: ...:ci-12-02-11-02
 export IMAGE_TAG="$TAG"
 
 # Registry target. swr.env only carries credentials + registry host; the repo path
@@ -58,11 +60,9 @@ export IMAGE_TAG="$TAG"
 # exactly the same code path as the real push.
 set -a; . /home/ubuntu/.config/rvocs/swr.env; set +a
 SWR_REGISTRY="${SWR_REGISTRY:-swr.cn-east-3.myhuaweicloud.com}"
-SWR_REPO="${SWR_REPO:-cloud-mdgx/rvocs-vllm-therock10.0-r9700-riscv64}"
+SWR_REPO="${SWR_REPO:-cloud-mdgx/${IMG_REPO}}"
 FULL="$SWR_REGISTRY/$SWR_REPO:ci-$TS"
 export SWR_REGISTRY SWR_REPO FULL
-
-IMG_REPO="rvocs-vllm-therock10.0-r9700-riscv64"
 # 镜像可用性硬校验：必须能启动且带 rccl-tests 工具。
 # 2026-12-06 事故：本地 ci-* tag 被 GitHub 侧 prune 删掉后，旧兜底把 v0.2.2-1arch
 # 当成"最新本地构建"推成了 ci-12-06-00-00，verify 才发现缺 all_reduce_perf。

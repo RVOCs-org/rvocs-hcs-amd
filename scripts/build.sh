@@ -4,12 +4,19 @@
 # Usage:
 #   ./scripts/build.sh [options]
 #
-# Stages (--stage; each can run on its own, default all):
-#   preflight  environment self-check (disk/memory/toolchain/docker/submodule/patchelf)
+# Dimensions (orthogonal profiles; see docs/COMBOS.md):
+#   --arch <id>               target arch: riscv64 (default host) | x86_64 | aarch64
+#   --distro <id>             build-environment distro profile (default: host, or the
+#                             combo's builder); e.g. ubuntu-26.04, fedora-45
+#   --image-os <id>           runtime base image profile (default: the combo's image_os)
+#   --baseline <id>           software version set (default: therock-10.0)
+#   --combo <id>              declared combo (arch + builder + image_os; --list-combos)
+#   Stages (--stage; each can run on its own, default all):
+#   preflight  environment self-check (plan/toolchain/docker/submodule/patchelf)
 #   fetch      fetch sources: source mode pulls TheRock plus framework-side repos
 #              (torch/triton/vllm); prebuilt mode only downloads the official
 #              ROCm tarball
-#   workdir    apply the patches/<arch>/ series
+#   workdir    apply the patch tree of the active baseline (default patches/<arch>)
 #   build      TheRock: cmake configure + ninja -> build/dist/rocm
 #   wheels     build/install the Python stack (torch/triton/torchvision/vLLM) -> venv-stack
 #   image      assemble the context and run docker build (vllm or runtime)
@@ -20,31 +27,40 @@
 # Common options:
 #   --gpu <id>                target GPU (default r9700; --list-gpus shows all)
 #   --family <family>         THEROCK_AMDGPU_FAMILIES when giving a raw gfx arch
-#   --mode source|prebuilt    ROCm source (x86 defaults to prebuilt, riscv64 is source-only)
+#   --mode source|prebuilt    ROCm source (per arch profile; x86 defaults prebuilt,
+#                             riscv64 is source-only)
 #   --image-kind vllm|runtime artifact kind (default vllm: can serve models directly)
-#   --wheel-mode auto|pip|source  Python stack source (x86 defaults to pip, riscv64 to source)
+#   --wheel-mode auto|pip|source  Python stack source (per arch profile)
 #   --components runtime|ml|all   TheRock component set (default ml)
-#   --arch x86_64|aarch64|riscv64 target architecture (default: the host)
 #   --wheelhouse <dir>        offline wheel directory (preferred when given)
 #   --venv <dir>              reuse an existing Python environment (skips the wheels stage)
-#   --rocm-version <v>        version for prebuilt mode (defaults in config/defaults.sh)
+#   --rocm-version <v>        override the baseline's ROCm version
 #   --channel stable|nightly|rc|bkc|dev
-#   --base-image <image>      base image for the artifact
+#   --base-image <image>      override the image profile's base image
 #   --proxy cn|direct|auto    network mode (default auto detection)
-#   --workdir <dir>           work directory (default ./work)
+#   --workdir <dir>           override the combo-derived work directory
 #   --jobs <n>                parallelism (default nproc)
-#   --image-tag <tag>         custom image name
+#   --image-tag <tag>         override the generated qualified tag
 #   --dry-run                 print the plan and commands only
 #   --list-gpus               print the GPU target table
+#   --list-combos             print declared (arch,builder,image_os) combos + tier
+#   --show-plan               print the resolved plan and exit (creates no files)
+#   --print <field>           with --show-plan: print one field (env|plan-fp|
+#                             image-tag|image-repo|workdir|combo|arch|distro|
+#                             image-os|baseline|builder-image|build-exec|base-image)
+#   --describe [--format json]  machine-readable capability contract (rvocs-main)
 #   -h, --help                show this help
 #
 # Examples:
-#   ./scripts/build.sh                          # one-shot vLLM image (fastest x86 path)
+#   ./scripts/build.sh                          # one-shot vLLM image (arch defaults)
 #   ./scripts/build.sh --stage build            # build TheRock only
 #   ./scripts/build.sh --stage wheels           # Python stack only
 #   ./scripts/build.sh --image-kind runtime     # ROCm base image only
 #   ./scripts/build.sh --stage prep --gpu r9700 # riscv64: fetch sources + apply patches
 #   ./scripts/build.sh --wheelhouse /wheels     # assemble from offline wheels
+#   ./scripts/build.sh --distro fedora-45       # Fedora 45 build environment (first new OS)
+#   ./scripts/build.sh --combo riscv64-fedora-45 --show-plan
+#   ./scripts/build.sh --show-plan --print image-tag
 #   GPU_RUN=1 ./scripts/build.sh --stage verify # include the GPU smoke test
 set -euo pipefail
 
@@ -62,6 +78,11 @@ usage_err() { printf '\033[1;31m[ERROR]\033[0m %s\n\n' "$*" >&2; _usage_text >&2
 # ---------------------------------------------------------------------------
 STAGE=all
 LIST_GPUS=0
+LIST_COMBOS=0
+SHOW_PLAN=0
+DESCRIBE=0
+PRINT_FIELD=""
+FORMAT="json"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -69,6 +90,10 @@ while [ $# -gt 0 ]; do
     --gpu)           GPU_ID="${2:?--gpu requires an argument}"; shift 2 ;;
     --family)        GPU_FAMILY_OVERRIDE="${2:?--family requires an argument}"; shift 2 ;;
     --arch)          ARCH="${2:?--arch requires an argument}"; shift 2 ;;
+    --distro)        DISTRO="${2:?--distro requires an argument}"; shift 2 ;;
+    --image-os)      IMAGE_OS="${2:?--image-os requires an argument}"; shift 2 ;;
+    --baseline)      BASELINE="${2:?--baseline requires an argument}"; shift 2 ;;
+    --combo)         COMBO="${2:?--combo requires an argument}"; shift 2 ;;
     --mode)          MODE="${2:?--mode requires an argument}"; shift 2 ;;
     --image-kind)    IMAGE_KIND="${2:?--image-kind requires an argument}"; shift 2 ;;
     --wheel-mode)    WHEEL_MODE="${2:?--wheel-mode requires an argument}"; shift 2 ;;
@@ -83,6 +108,11 @@ while [ $# -gt 0 ]; do
     --wheelhouse)    WHEELHOUSE_DIR="${2:?--wheelhouse requires an argument}"; shift 2 ;;
     --venv)          VENV_STACK="${2:?--venv requires an argument}"; SKIP_WHEELS=1; shift 2 ;;
     --build-type)    BUILD_TYPE="${2:?--build-type requires an argument}"; shift 2 ;;
+    --print)         PRINT_FIELD="${2:?--print requires an argument}"; shift 2 ;;
+    --format)        FORMAT="${2:?--format requires an argument}"; shift 2 ;;
+    --describe)      DESCRIBE=1; shift ;;
+    --show-plan)     SHOW_PLAN=1; shift ;;
+    --list-combos)   LIST_COMBOS=1; shift ;;
     --dry-run)       DRY_RUN=1; shift ;;
     --list-gpus)     LIST_GPUS=1; shift ;;
     -h|--help)       usage ;;
@@ -91,42 +121,50 @@ while [ $# -gt 0 ]; do
 done
 
 # ---------------------------------------------------------------------------
-# Phase 2: load the shared environment (GPU resolution, paths, defaults)
+# Phase 2: load the shared environment (profiles -> plan -> paths/defaults)
 # ---------------------------------------------------------------------------
+# --list-combos is a pure profile listing: do not resolve a plan (it must work
+# on any host, including ones without a matching distro profile).
+if [ "$LIST_COMBOS" = 1 ]; then
+  # shellcheck source=lib/plan.sh
+  source "$SCRIPT_DIR/lib/plan.sh"
+  plan_load_configs
+  plan_list_combos
+  exit 0
+fi
+
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
 
 if [ "$LIST_GPUS" = 1 ]; then gpu_list; exit 0; fi
-
-mkdir -p "$WORK_DIR" "$LOG_DIR"
-
-# ---------------------------------------------------------------------------
-# Validation
-# ---------------------------------------------------------------------------
-case "$ARCH" in
-  x86_64|aarch64|riscv64) ;;
-  *) die "unsupported arch: $ARCH (expected x86_64|aarch64|riscv64)" ;;
-esac
-
-case "$MODE" in
-  source|prebuilt) ;;
-  *) die "unknown --mode: $MODE (expected source|prebuilt)" ;;
-esac
-
-case "$WHEEL_MODE" in
-  auto|pip|source) ;;
-  *) die "unknown --wheel-mode: $WHEEL_MODE (expected auto|pip|source)" ;;
-esac
-
-if [ "$ARCH" = riscv64 ] && [ "$MODE" = prebuilt ]; then
-  die "no official prebuilt artifacts exist for riscv64, use --mode source (already the default)"
+if [ "$DESCRIBE" = 1 ]; then
+  case "$FORMAT" in
+    json) plan_describe_json ;;
+    *) die "unknown --format for --describe: $FORMAT (expected json)" ;;
+  esac
+  exit 0
+fi
+if [ "$SHOW_PLAN" = 1 ]; then
+  if [ -n "$PRINT_FIELD" ]; then plan_print_field "$PRINT_FIELD"; else plan_show; fi
+  exit 0
 fi
 
-if [ "$IMAGE_KIND" = vllm ] && [ "$MODE" = prebuilt ] && [ "$WHEEL_MODE" != pip ]; then
-  die "prebuilt mode only works with --wheel-mode pip (source wheels need --mode source)"
-fi
+# ---------------------------------------------------------------------------
+# Validation (dimensions/mode/wheel-mode were already validated by plan_resolve)
+# ---------------------------------------------------------------------------
+if [ -n "$PRINT_FIELD" ]; then die "--print is only meaningful with --show-plan"; fi
 
 components_flags "$COMPONENTS" || die "unknown --components: $COMPONENTS (choices: $(components_list))"
+
+if [ "${COMBO_TIER:-0}" = 0 ] && [ "$DISTRO_PROFILE_FOUND" = 1 ]; then
+  warn "combo '$COMBO' is tier 0 (unverified) - proceeding anyway"
+fi
+
+mkdir -p "$WORK_DIR" "$LOG_DIR"
+if [ "$DRY_RUN" != 1 ]; then
+  plan_write
+  export RVOCS_PLAN="$PLAN_FILE"
+fi
 
 # ---------------------------------------------------------------------------
 # Stage orchestration
@@ -153,10 +191,56 @@ stage_script() {
   esac
 }
 
+# Stages that execute in the build environment (host or builder container).
+# image/verify always stay on the host (docker + device access).
+in_build_env() {
+  case " fetch workdir build wheels " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+run_stage_builder() { # run_stage_builder <stage> <script> <logfile>
+  local s="$1" script="$2"
+  local host_arch; host_arch=$(uname -m)
+  if [ "${ARCH}" != "$host_arch" ]; then
+    die "builder exec requires host arch == target arch (host $host_arch, target $ARCH); no cross/emulated builds"
+  fi
+  local ccmd=(
+    docker run --rm
+    -v "$REPO_ROOT:$REPO_ROOT" -w "$REPO_ROOT"
+    -v "$WORK_DIR:$WORK_DIR"
+    -e "RVOCS_PLAN=$PLAN_FILE"
+    -e "HOME=/tmp"
+    --user "$(id -u):$(id -g)"
+    "$BUILDER_IMAGE"
+    bash "$SCRIPT_DIR/$script"
+  )
+  if [ "$DRY_RUN" = 1 ]; then
+    printf '  [dry-run] %s\n' "$(printf '%q ' "${ccmd[@]}")"
+    log "stage finished (dry-run): $s"
+    return 0
+  fi
+  if [ -z "$BUILDER_IMAGE" ]; then
+    die "BUILD_EXEC=builder but distro '$DISTRO' declares no builder_image"
+  fi
+  command -v docker >/dev/null 2>&1 || die "BUILD_EXEC=builder needs docker on the host (target distro '$DISTRO' != host '$HOST_OS')"
+  log "stage $s runs in builder container: $BUILDER_IMAGE"
+  if "${ccmd[@]}" 2>&1 | tee -a "$LOG_DIR/build.log"; then
+    log "stage finished: $s (builder)"
+  else
+    die "stage failed: $s in builder $BUILDER_IMAGE (see $LOG_DIR/build.log and the output above)"
+  fi
+}
+
 run_stage() {
   local s="$1" script
   script=$(stage_script "$s") || die "unknown stage: $s"
   log "========== stage: $s =========="
+  if in_build_env "$s" && [ "$BUILD_EXEC" = builder ]; then
+    run_stage_builder "$s" "$script"
+    return 0
+  fi
   if [ "$DRY_RUN" = 1 ]; then
     bash "$SCRIPT_DIR/$script" || warn "stage $s returned non-zero (dry-run keeps printing the remaining plan)"
     log "stage finished (dry-run): $s"
@@ -173,19 +257,23 @@ banner() {
   echo "============================================================"
   gpu_summary
   printf '  %-13s: %s\n' "arch" "$ARCH"
+  printf '  %-13s: %s (%s)\n' "combo" "$COMBO" "tier $COMBO_TIER"
+  printf '  %-13s: %s\n' "builder" "$DISTRO ($BUILD_EXEC$([ "$BUILD_EXEC" = builder ] && echo " via $BUILDER_IMAGE" || echo " host $HOST_OS"))"
+  printf '  %-13s: %s -> %s\n' "image" "$IMAGE_OS" "$BASE_IMAGE"
+  printf '  %-13s: %s (%s)\n' "baseline" "$BASELINE" "$ROCM_VERSION $RELEASE_CHANNEL"
   printf '  %-13s: %s\n' "ROCm source" "$MODE"
   printf '  %-13s: %s (%s)\n' "Python stack" \
     "$([ "$IMAGE_KIND" = vllm ] && echo "$WHEEL_MODE" || echo 'not needed')" \
     "$([ "$IMAGE_KIND" = vllm ] && echo "venv -> $STACK_VENV" || echo 'the runtime image has no Python')"
   printf '  %-13s: %s\n' "components" "$COMPONENTS"
-  printf '  %-13s: %s (%s)\n' "ROCm version" "$ROCM_VERSION" "$RELEASE_CHANNEL"
   printf '  %-13s: %s\n' "workdir" "$WORK_DIR"
   printf '  %-13s: %s\n' "image tag" "$IMAGE_TAG"
+  printf '  %-13s: %s\n' "plan fp" "$PLAN_FP"
   printf '  %-13s: %s\n' "branch" "$(current_branch)"
   if is_porting_branch; then
-    printf '  %-13s: patches/%s\n' "patch layer" "$ARCH"
+    printf '  %-13s: %s\n' "patch layer" "$(patch_root)"
   else
-    printf '  %-13s: none (master branch)\n' "patch layer"
+    printf '  %-13s: none (patches/ missing)\n' "patch layer"
   fi
   printf '  %-13s: %s\n' "stages" "$ALL_STAGES"
   echo "============================================================"

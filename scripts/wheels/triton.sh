@@ -23,6 +23,7 @@ export TRITON_CUPTI_LIB_PATH=/tmp/triton-skip
 export MAX_JOBS="${JOBS:-32}"
 export LLVM_SYSPATH="$DIST_DIR/lib/llvm"      # use ROCm's LLVM instead of rebuilding it
 export ROCM_PATH="$DIST_DIR"
+export TRITON_BUILD_PROTON="${TRITON_BUILD_PROTON:-ON}"
 export PATH="$DIST_DIR/bin:$DIST_DIR/lib/llvm/bin:$PATH"
 
 "$VENV_STACK/bin/pip" install -q --upgrade pip setuptools wheel cmake ninja pybind11

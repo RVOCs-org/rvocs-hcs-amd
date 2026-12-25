@@ -63,11 +63,13 @@ _stage_paths() { # _stage_paths <stage> -> space separated paths (repo-relative)
 
 # Per-component wheel fingerprint: the shared inputs plus THAT component's build
 # script only, so editing scripts/wheels/triton.sh cannot force a torch rebuild.
+# The active plan fingerprint (distro/toolchain/arch/baseline) is part of the
+# identity, so switching combo never reuses a wheel built with another toolchain.
 wheel_fp() { # wheel_fp <repo-root> <component> [therock-tree]
   local root="$1" comp="$2" tr="${3:-$1/upstream/therock}"
-  printf '%s-%s-%s' "$(upstream_fp "$tr")" \
+  printf '%s-%s-%s-%s' "$(upstream_fp "$tr")" \
     "$(_hash_paths "$root" patches config scripts/build.sh scripts/04-wheels.sh scripts/lib "scripts/wheels/$comp.sh")" \
-    "$comp" | _ihash
+    "$comp" "${PLAN_FP:-noplan}" | _ihash
 }
 
 stage_fp() { # stage_fp <repo-root> <stage> [therock-tree]
@@ -75,4 +77,12 @@ stage_fp() { # stage_fp <repo-root> <stage> [therock-tree]
   paths="$(_stage_paths "$stage")"
   # shellcheck disable=SC2086
   printf '%s-%s' "$(upstream_fp "$tr")" "$(_hash_paths "$root" $paths)" | _ihash
+}
+
+# Unified stage key: given plan fingerprint + stage content fingerprint. This is
+# the ONLY implementation; 03-build.sh and ci/stage.sh both call it so the
+# pipeline and CI can never disagree about "the same build".
+stage_key_of() { # stage_key_of <repo-root> <stage> <plan-fp> [therock-tree]
+  local root="$1" stage="$2" plan_fp="$3" tr="${4:-$1/upstream/therock}"
+  printf '%s-%s' "$plan_fp" "$(stage_fp "$root" "$stage" "$tr")" | sha256sum | cut -c1-16
 }

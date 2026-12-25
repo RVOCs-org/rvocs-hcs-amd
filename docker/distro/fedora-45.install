@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Runtime dependency installer for images based on Fedora 45 (tier 0, unverified).
+# Invoked inside the image build:  bash /tmp/distro-install.sh <vllm|runtime>
+set -eux
+
+MODE="${1:-vllm}"
+WITH_GCC="${WITH_GCC:-0}"
+command -v dnf >/dev/null 2>&1 || { echo "fedora-45.install requires a dnf-based base image" >&2; exit 1; }
+
+dnf -y makecache || true
+
+if [ "$MODE" = "runtime" ]; then
+  dnf install -y --skip-broken \
+      libelf numactl-libs libdrm libpciaccess libzstd zlib-ng-compat \
+      libgomp ncurses-libs ca-certificates python3.14 python3 || true
+  dnf clean all || true
+  exit 0
+fi
+
+# Required runtime libraries (strict). Package names follow Fedora 45.
+dnf install -y \
+    python3.14 python3.14-devel python3-devel \
+    numactl-libs libedit libelf libdrm libpciaccess libzstd zlib-ng-compat \
+    libgomp ncurses-libs ca-certificates libstdc++ openblas libbsd libxml2
+
+# Optional codecs / networking libraries (tolerant: package renames vary).
+for p in libfabric libtiff libjpeg-turbo libpng libwebp libwebpdemux lcms2 \
+         openjpeg2 freetype libdeflate jbig2dec libxcb libgcc gcc gcc-c++ \
+         libevent libevent-devel hwloc libnl3 libnl3-cli systemd-libs pmix \
+         openmpi libibverbs librdmacm rdma-core; do
+  dnf install -y "$p" || echo "[dnf] skip $p"
+done
+if [ "$WITH_GCC" = "1" ]; then
+  dnf install -y gcc gcc-c++ || true
+fi
+dnf clean all || true
+
+# torch's libtorch_cpu.so DT_NEEDED may reference libmpi.so.40 (OpenMPI 4 series).
+ldconfig
+ldconfig -p | grep -qE 'libmpi\.so\.(40|5)' || echo "[fedora] libmpi not found (torch MPI backend may be disabled)"

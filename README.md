@@ -3,8 +3,11 @@
 把 ROCm（AMD [TheRock](https://github.com/ROCm/TheRock) 超级工程）+ PyTorch + vLLM
 **一条命令**构建成可直接部署模型的 Docker 镜像；同时支持 **RISC-V (riscv64) 原生构建**。
 
-本仓库是 RVOCs 的 **AMD 厂商仓库**（`rvocs-hcs-{vendor}`），**单分支**（`master`）：
+本仓库是 RVOCs 的 **AMD 厂商仓库**（`rvocs-hcs-{vendor}`），**单分支**（`main`）：
 x86_64 走官方预构建路径（分钟级），riscv64 走 `patches/riscv64/` 移植层的源码构建。
+支持**多构建宿主 OS / 多镜像基础 OS / 多架构 / 多软件基线**的组合（维度模型见
+[`docs/COMBOS.md`](docs/COMBOS.md)）：第一个引入的新构建宿主 OS 是 **Fedora 45**
+（`--distro fedora-45`，沿用 `fedora/v0.1.0` 验证过的修复并改为 profile 数据）。
 本仓库是**编排层**：不重写 TheRock 的构建逻辑，只负责
 「按目标 GPU 选组件 → 取源码 → 打补丁 → 编 ROCm → 编/装 Python 栈 → 打包镜像 → 验收」，
 并把上游基线、补丁和构建参数全部版本化。
@@ -15,10 +18,12 @@ x86_64 走官方预构建路径（分钟级），riscv64 走 `patches/riscv64/` 
 
 | 镜像 | 内容 | 用途 |
 | --- | --- | --- |
-| `rvocs-vllm-therock<rocm>-<gpu>-<arch>:<version>` | ROCm + torch/torchvision/triton/vLLM + `vllm serve` 入口 | **默认产物**，`docker run` 即 OpenAI 兼容服务 |
-| `rvocs-runtime-therock<rocm>-<gpu>-<arch>:<version>` | 只有 ROCm 用户态 | 自带应用、不需要 Python 栈的场景 |
+| `rvocs-vllm-therock-<gpu>-<arch>:<version>[.b-<baseline>][.h-<builder>][.i-<image-os>]` | ROCm + torch/torchvision/triton/vLLM + `vllm serve` 入口 | **默认产物**，`docker run` 即 OpenAI 兼容服务 |
+| `rvocs-runtime-therock-<gpu>-<arch>:<version>[…]` | 只有 ROCm 用户态 | 自带应用、不需要 Python 栈的场景 |
 
-示例：`rvocs-vllm-therock10.0-r9700-riscv64:v0.2.2`。
+示例：参考组合 `rvocs-vllm-therock-r9700-riscv64:v0.2.2`；Fedora 45 构建宿主
+`rvocs-vllm-therock-r9700-riscv64:v0.2.2.h-fedora-45`。tag 由
+`./scripts/build.sh --show-plan --print image-tag` 统一生成，禁止手写拼接。
 `<arch>` 为 OCI 名（amd64 / arm64 / riscv64），`<version>` 来自仓库根的 `VERSION`。
 两种镜像都**只含用户态**：内核驱动与 `/dev/kfd`、`/dev/dri` 由宿主机提供。
 
@@ -58,10 +63,20 @@ git clone <this-repo> && cd rvocs-hcs-amd
 
 ```bash
 ./scripts/build.sh --gpu r9700          # 自动 --mode source --wheel-mode source
+./scripts/build.sh --distro fedora-45   # Fedora 45 构建环境（原生或 builder 容器）
+./scripts/build.sh --list-combos        # 查看已声明组合与验证等级
+./scripts/build.sh --show-plan          # 查看本机解析出的 plan / tag / workdir
 ```
 
 阶段：`preflight → fetch → workdir → build → wheels → image → verify`。
 耗时参考（80 核 riscv64）：TheRock 约 17h、四个 wheel 约 5h、镜像 50min。构建目录与 venv 都可断点续跑。
+
+Fedora 45 宿主直接 `./scripts/build.sh` 即落到 `riscv64-fedora-45` 组合（原生编译，
+python 3.14 + gcc-15 等差异全部在 `config/distro/fedora-45.sh`）；在 Ubuntu 26.04 宿主上
+`./scripts/build.sh --distro fedora-45` 使用同一 plan，`fetch/workdir/build/wheels`
+在 `builder_image` 容器内运行，产出同一 tag 与同一 `plan-fp`。镜像基础 OS 由 image profile
+决定（`config/image/` + `docker/distro/<id>.install` 片段），`--image-os fedora-45` 提供
+Fedora 基础镜像路径（tier 0 未验证）。
 
 ### C. 已经有 wheel / venv
 
@@ -140,21 +155,28 @@ rvocs-hcs-amd/
 ├── VERSION                    # 仓库版本（产物命名用）
 ├── manifest.yaml              # 基线与版本清单（唯一 pin 输入）
 ├── config/
-│   ├── defaults.sh            # 版本、基础镜像、组件集 preset、镜像种类
+│   ├── defaults.sh            # 版本、组件集 preset、镜像种类、命名前缀
+│   ├── arch/<id>.sh           # 架构 profile（oci/模式/参考组合/testing/ccache）
+│   ├── distro/<id>.sh         # 构建环境 profile（fedora-45、ubuntu-26.04、ubuntu-24.04）
+│   ├── image/<id>.sh          # 运行镜像 profile（base/family/install 片段）
+│   ├── baseline/<id>.sh       # 软件版本组合（therock-10.0）
+│   ├── combos.sh              # 组合声明 + 验证等级 tier
 │   ├── gpu-targets.sh         # GPU 目标表（唯一事实源）
 │   └── sources.sh             # 框架侧源码 pin（torch/torchvision/triton/vllm）
 ├── scripts/
-│   ├── build.sh               # 一键入口（阶段编排）
+│   ├── build.sh               # 一键入口（--show-plan/--list-combos/--describe/阶段编排）
 │   ├── 00-preflight.sh … 06-verify.sh
 │   ├── wheels/{torch,triton,torchvision,vllm}.sh
-│   ├── lib/{common,gpu,patch}.sh
-│   └── tools/{baseline,patch}.sh
+│   ├── lib/{common,plan,gpu,patch}.sh
+│   └── tools/{baseline,patch,llvm-host-compiler}.sh
 ├── docker/
 │   ├── vllm.Dockerfile        # 默认产物
 │   ├── runtime.Dockerfile     # 纯 ROCm
+│   ├── distro/<id>.install    # 各 image_os 的运行期依赖安装片段
 │   └── entrypoint.sh
-├── docs/{BUILD,BASELINE,GPU-TARGETS,VLLM,PATCHES,RISCV}.md
-├── patches/<arch>/            # 按架构的移植层（单分支）
+├── ci/plan-selftest.sh        # 维度/plan 契约自测
+├── docs/{BUILD,BASELINE,GPU-TARGETS,VLLM,PATCHES,RISCV,COMBOS}.md
+├── patches/<baseline>/        # 按基线补丁树（兼容旧 patches/<arch>/）
 └── upstream/therock/          # 子模块（上游源码）
 ```
 
@@ -164,6 +186,6 @@ rvocs-hcs-amd/
 - kpack 拆包依赖打过补丁的 patchelf，`preflight` 会提示安装方式。
 - riscv64 的移植补丁已全部内置（21 个 `.patch` + 3 个镜像期 `.py`），源码全部来自公开上游，
   **不依赖内网 GitLab**；未纳入的只有 pytorch 的 4 个私有子模块 gitlink（见 docs/PATCHES.md §7）。
-- 镜像仅支持 apt 系基础镜像（Ubuntu/Debian）。
-- 已有构建目录不支持切换 family 重新 configure（TheRock 限制），需 `baseline.sh clean`。
+- 参考组合镜像为 Ubuntu 26.04；Fedora 45 作为构建宿主已验证（tier 2），Fedora 45 基础镜像为 tier 0 未验证；跨发行版（builder != image_os）需 ABI 三项校验。
+- 已有构建目录不支持切换 family 重新 configure（TheRock 限制），需 `baseline.sh clean`；同一 build 目录也拒绝被不同 plan 复用（`.rvocs-plan` 守卫）。
 - riscv64 内核需 ≥ `7.0.0-31-generic`（旧内核 amdgpu 驱动有缺陷）。

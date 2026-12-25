@@ -58,7 +58,7 @@ env:
   TRIGGER_EVENT: ${{ github.event_name }}
   REPORT_TO: ${{ vars.REPORT_TO }}
   SWR_REGISTRY: swr.cn-east-3.myhuaweicloud.com
-  SWR_REPO: cloud-mdgx/rvocs-vllm-therock10.0-r9700-riscv64
+  SWR_REPO: cloud-mdgx/rvocs-vllm-therock-r9700-riscv64
   MODEL_DIR: /home/ubuntu/models/Qwen3.8-27B-AWQ-INT4
 
 jobs:
@@ -194,9 +194,9 @@ jobs:
 
       - name: Image tag
         id: meta
-        # Image names (lowercase, Asia/Shanghai local time). One timestamp is
-        # computed so the local and pushed names share the same suffix:
-        #   local  rvocs-vllm-therock10.0-r9700-riscv64:ci-<MM-DD-hh-mm>
+        # Image names (lowercase, Asia/Shanghai local time). The image repo is
+        # resolved from the build plan (single source of truth for naming):
+        #   local  <image-repo>:ci-<MM-DD-hh-mm>
         #   push   <registry>/<repo>:ci-<MM-DD-hh-mm>   for RVOCs-CI-*/rvocs-ci-* refs
         #          <registry>/<repo>:sha-<12>           for any other ref
         # Minute precision keeps repeated runs from overwriting each other.
@@ -206,7 +206,10 @@ jobs:
             RVOCs-CI-*|rvocs-ci-*) T="ci-$TS" ;;
             *)                     T="sha-${GITHUB_SHA::12}" ;;
           esac
-          L="rvocs-vllm-therock10.0-r9700-riscv64:ci-$TS"
+          IMG_REPO="$(cd "$RVOCS_ROOT" && ./scripts/build.sh --show-plan --arch riscv64 --gpu r9700 --print image-repo 2>/dev/null || true)"
+          IMG_REPO="${IMG_REPO:-rvocs-vllm-therock-r9700-riscv64}"
+          L="${IMG_REPO}:ci-$TS"
+          echo "image_repo=${IMG_REPO}" >> "$GITHUB_OUTPUT"
           echo "tag=${SWR_REGISTRY}/${SWR_REPO}:$T" >> "$GITHUB_OUTPUT"
           echo "local=$L" >> "$GITHUB_OUTPUT"
           echo "local image: $L"
@@ -243,8 +246,9 @@ jobs:
           # 否则本地重建。绝不 retag 任意镜像（2026-12-06 事故教训）。
           if ! img_ok "$L"; then
             SRC=""
+            IMG_REPO="${{ steps.meta.outputs.image_repo }}"
             for cand in $(sudo -n docker images --format '{{.Repository}}\t{{.Tag}}\t{{.CreatedAt}}' \
-                          | awk -F'\t' -v r="rvocs-vllm-therock10.0-r9700-riscv64" \
+                          | awk -F'\t' -v r="$IMG_REPO" \
                               '$1 == r && $2 ~ /^ci-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ {print $3"\t"$1":"$2}' \
                           | sort -r | cut -f2); do
               if img_ok "$cand"; then SRC="$cand"; break; fi

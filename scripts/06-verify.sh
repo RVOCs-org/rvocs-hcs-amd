@@ -38,6 +38,12 @@ echo "== system =="
 echo "  arch : $(uname -m)   expected: ${EXPECT_ARCH:-?}"
 check "arch matches" test "$(uname -m)" = "${EXPECT_ARCH:-$(uname -m)}"
 echo "  os   : $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")"
+if [ -n "${EXPECT_IMAGE_OS:-}" ] && [ -r /etc/os-release ]; then
+  _os_id=$(sed -n 's/^ID=//p' /etc/os-release | head -1 | tr -d '"' | tr '[:upper:]' '[:lower:]')
+  _os_ver=$(sed -n 's/^VERSION_ID=//p' /etc/os-release | head -1 | tr -d '"' | tr -cd '0-9.')
+  _os="${_os_id}${_os_ver:+-${_os_ver}}"
+  check "image os matches profile (${_os} == ${EXPECT_IMAGE_OS})" test "$_os" = "${EXPECT_IMAGE_OS}"
+fi
 
 echo "== ROCm install tree =="
 check "/opt/rocm/bin"             test -d /opt/rocm/bin
@@ -134,9 +140,10 @@ if [ "$fail" = 0 ]; then echo "VERIFY_OK"; else echo "VERIFY_FAILED"; exit 1; fi
 EOS
 )
 
-log "verifying image: $IMAGE_TAG (kind=$IMAGE_KIND)"
+log "verifying image: $IMAGE_TAG (kind=$IMAGE_KIND combo=$COMBO)"
 run docker run --rm "${GPU_ARGS[@]}" \
   -e EXPECT_ARCH="$ARCH" \
+  -e EXPECT_IMAGE_OS="$IMAGE_OS" \
   -e EXPECT_GFX="$GPU_TARGET" \
   -e GPU_RUN="${GPU_RUN:-0}" \
   -e IMAGE_KIND="$IMAGE_KIND" \

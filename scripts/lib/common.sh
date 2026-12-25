@@ -6,10 +6,21 @@
 # Convention: every variable that can be overridden on the command line gets
 # its default here; stage scripts only read them. scripts/build.sh parses the
 # arguments and exports them.
+#
+# Multi-dimension model (see docs/COMBOS.md):
+#   arch (config/arch) + builder distro (config/distro) + image_os (config/image)
+#   + baseline (config/baseline) resolve into ONE frozen plan (scripts/lib/plan.sh).
+#   Everything below is derived from that plan; stage scripts read the resolved
+#   values and must not branch on the distro/arch names.
 # ============================================================================
 set -euo pipefail
 
 REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+
+# ---------------------------------------------------------------- logging
+log()  { printf '\033[1;32m[%s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
+warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- configuration
 # shellcheck source=../../config/defaults.sh
@@ -22,11 +33,29 @@ source "$REPO_ROOT/config/sources.sh"
 source "$REPO_ROOT/scripts/lib/gpu.sh"
 # shellcheck source=patch.sh
 source "$REPO_ROOT/scripts/lib/patch.sh"
+# shellcheck source=plan.sh
+source "$REPO_ROOT/scripts/lib/plan.sh"
 
-# ---------------------------------------------------------------- run parameters
-WORK_DIR="${WORK_DIR:-$REPO_ROOT/work}"
-ARCH="${ARCH:-$(uname -m)}"
-GPU_ID="${GPU_ID:-$DEFAULT_GPU}"
+# ---------------------------------------------------------------- upstream pin
+therock_pin_commit() { # read the gitlink recorded by this repository
+  git -C "$REPO_ROOT" ls-tree HEAD upstream/therock 2>/dev/null | awk '{print $3}'
+}
+
+therock_head() { # current commit of the submodule (empty when not initialized)
+  # without the guard, git -C would walk up and report the parent repository commit
+  [ -e "$REPO_ROOT/upstream/therock/.git" ] || { echo ""; return 0; }
+  git -C "$REPO_ROOT/upstream/therock" rev-parse HEAD 2>/dev/null || echo ""
+}
+
+# ---------------------------------------------------------------- load profiles
+plan_load_configs
+
+# A stage may be started with RVOCS_PLAN=<work>/plan.env to consume the frozen
+# plan from build.sh; otherwise the dimensions are resolved from CLI/env/host.
+if [ -n "${RVOCS_PLAN:-}" ] && [ -f "$RVOCS_PLAN" ] && [ "${RVOCS_PLAN_SOURCED:-0}" != 1 ]; then
+  plan_load_file "$RVOCS_PLAN" || true
+fi
+
 # Parallelism: JOBS (environment, or --jobs which is parsed before this file is
 # sourced) is the ONLY knob. Everything below derives from it:
 #   * the outer ninja:      cmake --build $THEROCK_BUILD -j $JOBS   (03-build.sh)
@@ -43,36 +72,27 @@ default_jobs() { # min(nproc, MemTotal GB / 4): flang/clang units take 2-4 GB pe
   mem=$(awk '/^MemTotal:/ {printf "%d", $2/1048576}' /proc/meminfo 2>/dev/null || echo 0)
   if [ "${mem:-0}" -gt 0 ] && [ "$((mem / 4))" -lt "$n" ]; then echo $((mem / 4)); else echo "$n"; fi
 }
-JOBS="${JOBS:-$(default_jobs)}"
-export CMAKE_BUILD_PARALLEL_LEVEL="$JOBS"
+
+# ---------------------------------------------------------------- run parameters
+# ARCH stays unset unless given (CLI/env): plan_resolve resolves host/alias.
+GPU_ID="${GPU_ID:-$DEFAULT_GPU}"
+WHEELHOUSE_DIR="${WHEELHOUSE_DIR:-}"       # offline wheel directory (--wheelhouse)
+PYTHON_PACKAGES="${PYTHON_PACKAGES:-torch torchvision torchaudio vllm}"
+BUILD_TYPE="${BUILD_TYPE:-Release}"
+COMPONENTS="${COMPONENTS:-ml}"
 PROXY_MODE="${PROXY_MODE:-auto}"     # cn | direct | auto
 PROXY="${PROXY:-}"                   # 1|0 after resolve_proxy
 DRY_RUN="${DRY_RUN:-0}"
-BUILD_TYPE="${BUILD_TYPE:-Release}"
-COMPONENTS="${COMPONENTS:-ml}"
-WHEELHOUSE_DIR="${WHEELHOUSE_DIR:-}"       # offline wheel directory (--wheelhouse)
-PYTHON_PACKAGES="${PYTHON_PACKAGES:-torch torchvision torchaudio vllm}"
-THEROCK_EXTRA_ARGS="${THEROCK_EXTRA_ARGS:-}"
 
-# Wheel source: auto -> source builds on riscv64, official wheels elsewhere
-if [ "${WHEEL_MODE:-auto}" = auto ]; then
-  case "$ARCH" in
-    riscv64) WHEEL_MODE=source ;;
-    *)       WHEEL_MODE=pip ;;
-  esac
-fi
-
-# Build mode: x86_64/aarch64 default to the official prebuilt tarball;
-# riscv64 has no prebuilt artifacts and must build from source
-if [ -z "${MODE:-}" ]; then
-  case "$ARCH" in
-    riscv64) MODE=source ;;
-    *)       MODE=prebuilt ;;
-  esac
-fi
-
-# ---------------------------------------------------------------- GPU resolution
+# load_gpu sets GPU_ID/GPU_FAMILY/GPU_TARGET/GPU_PRODUCT; plan_resolve needs them
 load_gpu "$GPU_ID" || exit 1
+
+# Resolve all dimensions + derive the plan (sets MODE, WHEEL_MODE, DISTRO,
+# IMAGE_OS, BASELINE, COMBO, BASE_IMAGE, IMAGE_TAG, WORK_DIR, PLAN_FP, ...)
+plan_resolve
+
+JOBS="${JOBS:-$(default_jobs)}"
+export CMAKE_BUILD_PARALLEL_LEVEL="$JOBS"
 
 # ---------------------------------------------------------------- directory layout
 #
@@ -104,58 +124,36 @@ rocm_tree() {
 }
 
 # Image kind: vllm (with the Python stack) | runtime (ROCm only)
-IMAGE_KIND="${IMAGE_KIND:-vllm}"
 case "$IMAGE_KIND" in
   vllm|runtime) ;;
-  *) echo "[ERROR] unknown IMAGE_KIND: $IMAGE_KIND (expected vllm|runtime)" >&2; exit 1 ;;
+  *) die "unknown IMAGE_KIND: $IMAGE_KIND (expected vllm|runtime)" ;;
 esac
-
-# ---------------------------------------------------------------- image naming
-BASE_IMAGE="${BASE_IMAGE:-}"
-if [ -z "$BASE_IMAGE" ]; then
-  case "$ARCH" in
-    riscv64) BASE_IMAGE="$RISCV64_BASE_IMAGE" ;;
-    aarch64) BASE_IMAGE="$AARCH64_BASE_IMAGE" ;;
-    *)       BASE_IMAGE="$X86_64_BASE_IMAGE" ;;
-  esac
-fi
-# artifact naming: rvocs-<kind>-therock<rocm major.minor>-<gpu>-<img arch>:<repo version>
-#   rvocs-vllm-therock10.0-r9700-riscv64:v0.1.0
-#   rvocs-runtime-therock10.0-r9700-riscv64:v0.1.0  (IMAGE_KIND=runtime)
-case "$ARCH" in
-  riscv64)        IMG_ARCH=riscv64 ;;
-  aarch64|arm64)  IMG_ARCH=arm64 ;;
-  *)              IMG_ARCH=amd64 ;;
-esac
-THEROCK_TAG=$(printf '%s' "$ROCM_VERSION" | awk -F. '{print $1"."$2}')
-case "$IMAGE_KIND" in
-  runtime) IMAGE_REPO="${IMAGE_RUNTIME_PREFIX}${THEROCK_TAG}-${GPU_ID}-${IMG_ARCH}" ;;
-  *)       IMAGE_REPO="${IMAGE_VLLM_PREFIX}${THEROCK_TAG}-${GPU_ID}-${IMG_ARCH}" ;;
-esac
-IMAGE_TAG="${IMAGE_TAG:-${IMAGE_REPO}:${AMDG_VERSION}}"
 
 # Multi-GPU NCCL compatibility defaults (needed on RISC-V KFD; auto -> riscv64 only)
-if [ "${VLLM_RCCL_FIX}" = auto ]; then
+if [ "${VLLM_RCCL_FIX:-auto}" = auto ]; then
   case "$ARCH" in
     riscv64) VLLM_RCCL_FIX=1 ;;
     *)       VLLM_RCCL_FIX=0 ;;
   esac
 fi
 
-export REPO_ROOT WORK_DIR LOG_DIR ARCH GPU_ID GPU_FAMILY GPU_TARGET GPU_PRODUCT \
-       MODE JOBS PROXY_MODE DRY_RUN BUILD_TYPE COMPONENTS PYTHON_PACKAGES \
-       ROCM_VERSION RELEASE_CHANNEL BASE_IMAGE IMAGE_TAG THEROCK_EXTRA_ARGS \
-       IMAGE_KIND WHEEL_MODE SRC_ROOT VENV_STACK WHEELHOUSE IMAGE_CTX STACK_VENV \
-       VLLM_DEFAULT_MODEL VLLM_DEFAULT_PORT VLLM_RCCL_FIX WHEELHOUSE_DIR \
-       AMDG_VERSION IMG_ARCH IMAGE_REPO
-
-# ---------------------------------------------------------------- logging
-log()  { printf '\033[1;32m[%s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
-warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
+# ---------------------------------------------------------------- package hints
+pkg_hint() { # pkg_hint <cmd> -> install hint for the target distro family
+  local cmd="$1" pkg
+  if [ "${DISTRO_PROFILE_FOUND:-1}" = 1 ]; then
+    pkg="$(distro_pkg_for "$DISTRO" "$cmd")"
+  else
+    pkg="$cmd"
+  fi
+  case "${DISTRO_FAMILY:-unknown}" in
+    deb) echo "apt-get install -y $pkg" ;;
+    rpm) echo "dnf install -y $pkg" ;;
+    *)   echo "install $pkg" ;;
+  esac
+}
 
 require_cmd() {
-  command -v "$1" >/dev/null 2>&1 || die "missing command: $1 (install: sudo apt-get install -y $2 2>/dev/null || echo $1)"
+  command -v "$1" >/dev/null 2>&1 || die "missing command: $1 (install: $(pkg_hint "$1"))"
 }
 
 # Disk space check (GB)
@@ -208,17 +206,6 @@ resolve_proxy() {
   fi
 }
 
-# ---------------------------------------------------------------- upstream pin
-therock_pin_commit() { # read the gitlink recorded by this repository
-  git -C "$REPO_ROOT" ls-tree HEAD upstream/therock 2>/dev/null | awk '{print $3}'
-}
-
-therock_head() { # current commit of the submodule (empty when not initialized)
-  # without the guard, git -C would walk up and report the parent repository commit
-  [ -e "$SRC_TREE/.git" ] || { echo ""; return 0; }
-  git -C "$SRC_TREE" rev-parse HEAD 2>/dev/null || echo ""
-}
-
 therock_describe() {
   local commit; commit=$(therock_head)
   if [ -z "$commit" ]; then
@@ -233,9 +220,23 @@ therock_describe() {
 # ---------------------------------------------------------------- branch checks
 current_branch() { git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown"; }
 is_porting_branch() { [ -d "$REPO_ROOT/patches" ]; }
-patch_arch_dir() { echo "$REPO_ROOT/patches/$ARCH"; }
+patch_arch_dir() { echo "$(patch_root)"; }
 
 # ---------------------------------------------------------------- framework sources
 src_dir() { printf '%s/%s' "$SRC_ROOT" "$1"; }     # src_dir pytorch
 src_url() { printf '%s' "${SRC_URL[$1]:-}"; }
 src_ref() { printf '%s' "${SRC_REF[$1]:-}"; }
+
+export REPO_ROOT WORK_DIR LOG_DIR ARCH GPU_ID GPU_FAMILY GPU_TARGET GPU_PRODUCT \
+       MODE JOBS PROXY_MODE DRY_RUN BUILD_TYPE COMPONENTS PYTHON_PACKAGES \
+       ROCM_VERSION RELEASE_CHANNEL BASE_IMAGE IMAGE_TAG THEROCK_EXTRA_ARGS \
+       IMAGE_KIND WHEEL_MODE SRC_ROOT VENV_STACK WHEELHOUSE IMAGE_CTX STACK_VENV \
+       VLLM_DEFAULT_MODEL VLLM_DEFAULT_PORT VLLM_RCCL_FIX WHEELHOUSE_DIR \
+       AMDG_VERSION IMG_ARCH IMAGE_REPO \
+       DISTRO DISTRO_FAMILY DISTRO_PROFILE_FOUND IMAGE_OS IMAGE_FAMILY IMAGE_INSTALL_FRAGMENT \
+       BASELINE COMBO COMBO_TIER COMBO_DESC BASELINE_PATCH_DIR THEROCK_PIN \
+       BUILDER_IMAGE BUILD_EXEC BUILD_HOST_OS HOST_OS HOST_ARCH \
+       PYTHON_BIN SYSTEM_PYTHON DISTRO_PYTHON_VERSION \
+       LLVM_CC LLVM_CXX PIP_BUILD_CC PIP_BUILD_CXX PIP_BUILD_CXXFLAGS \
+       TRITON_BUILD_PROTON IMAGE_VENV_RELINK IMAGE_LIBEDIT_COMPAT \
+       PLAN_FP PLAN_FILE IMAGE_TAG_QUALIFIED THEROCK_TAG

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Runtime dependency installer for images based on Ubuntu 26.04.
+# Invoked inside the image build:  bash /tmp/distro-install.sh <vllm|runtime>
+# env: WITH_GCC=1 adds gcc/g++ (optional, matching the previous Dockerfile).
+set -eux
+
+MODE="${1:-vllm}"
+WITH_GCC="${WITH_GCC:-0}"
+export DEBIAN_FRONTEND=noninteractive
+
+command -v apt-get >/dev/null 2>&1 || { echo "ubuntu-26.04.install requires apt-based base images" >&2; exit 1; }
+
+if [ "$MODE" = "runtime" ]; then
+  apt-get update
+  apt-get install -y --no-install-recommends \
+      libelf1 libnuma1 libdrm2 libpciaccess0 libzstd1 zlib1g \
+      libgomp1 libtinfo6 ca-certificates
+  # libxml2 was renamed libxml2-16 in Ubuntu 26.04; try both.
+  apt-get install -y --no-install-recommends libxml2-16 || apt-get install -y --no-install-recommends libxml2 || true
+  apt-get install -y --no-install-recommends python3-minimal || apt-get install -y --no-install-recommends python3 || true
+  rm -rf /var/lib/apt/lists/*
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# vLLM image dependencies (validated on Ubuntu 26.04; see git history for the
+# full rationale of each package).
+# ---------------------------------------------------------------------------
+apt-get update
+apt-get install -y --no-install-recommends \
+    python3 python3-dev \
+    libnuma1 libedit2 libelf1 libdrm2 libpciaccess0 libzstd1 zlib1g \
+    libgomp1 libtinfo6 ca-certificates libstdc++6 libopenblas0 \
+    libblis4 libbsd0
+
+# Optional/renamed packages: install one by one (a missing single name must not
+# break the whole image). On 26.04 libxml2 became libxml2-16 and libjpeg-turbo8
+# became libjpeg62-turbo; on 24.04 the opposite names exist.
+apt-get update
+for p in libxml2-16 libxml2 libfabric1 \
+         libtiff6 libjpeg62-turbo libjpeg-turbo8 libpng16-16 libwebp7 libwebpdemux2 \
+         liblcms2-2 libopenjp2-7 libfreetype6 libdeflate0 libjbig0 libxcb1 \
+         libgcc-15-dev libgcc-14-dev \
+         libevent-core-2.1-7t64 libevent-pthreads-2.1-7t64 libhwloc15 \
+         libnl-3-200 libnl-route-3-200 libudev1 libmunge2 libpmix2t64 \
+         libucc1 libucx0 libibverbs1 librdmacm1t64 ibverbs-providers; do
+  apt-get install -y --no-install-recommends "$p" || echo "[apt] skip $p"
+done
+if [ "$WITH_GCC" = "1" ]; then
+  apt-get install -y --no-install-recommends gcc g++
+fi
+rm -rf /var/lib/apt/lists/*
+python3 -V
+
+# torch's libtorch_cpu.so is built with USE_MPI=1 and lists libmpi.so.40 in
+# DT_NEEDED; install it in a separate strict step so it cannot be swallowed by
+# --ignore-missing together with the optional packages above.
+apt-get update
+apt-get install -y --no-install-recommends libopenmpi40
+rm -rf /var/lib/apt/lists/*
+ldconfig
+ldconfig -p | grep -q libmpi.so.40

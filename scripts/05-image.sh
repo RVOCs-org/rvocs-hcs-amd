@@ -51,6 +51,13 @@ prepare_ctx() {
   log "  dist <- $TREE ($(du -sh "$TREE" 2>/dev/null | awk '{print $1}'))"
   run link_copy "$TREE" "$CTX/dist"
 
+  # distro install fragment: docker/distro/<image_os>.install (selected by the
+  # image profile, copied as distro-install.sh into the build context)
+  local frag="$REPO_ROOT/${IMAGE_INSTALL_FRAGMENT:-docker/distro/${IMAGE_OS}.install}"
+  [ -f "$frag" ] || die "image profile $IMAGE_OS declares missing install fragment: ${IMAGE_INSTALL_FRAGMENT:-docker/distro/${IMAGE_OS}.install}"
+  log "  distro-install.sh <- ${frag#"$REPO_ROOT"/}"
+  run cp -f "$frag" "$CTX/distro-install.sh"
+
   if [ "$IMAGE_KIND" = vllm ]; then
     log "  venv-torch <- $VENV_STACK"
     run link_copy "$VENV_STACK" "$CTX/venv-torch"
@@ -100,6 +107,13 @@ BUILD_ARGS=(
   --build-arg GFX_FAMILY="$GPU_FAMILY"
   --build-arg ROCM_VERSION="$ROCM_VERSION"
   --build-arg TARGET_ARCH="$ARCH"
+  --build-arg RVOCS_VERSION="${RVOCS_VERSION:-$AMDG_VERSION}"
+  --build-arg BUILD_KIT_VERSION="${COMBO:-unknown}"
+  --build-arg BUILD_HOST_OS="${DISTRO:-unknown}"
+  --build-arg RVOCS_COMBO="${COMBO:-unknown}"
+  --build-arg RVOCS_BASELINE="${BASELINE:-unknown}"
+  --build-arg RVOCS_IMAGE_OS="${IMAGE_OS:-unknown}"
+  --build-arg RVOCS_PLAN_FP="${PLAN_FP:-unknown}"
 )
 
 if [ "$IMAGE_KIND" = vllm ]; then
@@ -110,23 +124,29 @@ if [ "$IMAGE_KIND" = vllm ]; then
     --build-arg VLLM_DEFAULT_MODEL="$VLLM_DEFAULT_MODEL"
     --build-arg VLLM_DEFAULT_PORT="$VLLM_DEFAULT_PORT"
     --build-arg WITH_GCC="${WITH_GCC:-0}"
+    --build-arg VENV_PYTHON_RELINK="${IMAGE_VENV_RELINK:-0}"
+    --build-arg LIBEDIT_COMPAT="${IMAGE_LIBEDIT_COMPAT:-0}"
+    --build-arg RELINK_PYTHON="${PYTHON_BIN:-/usr/bin/python3.14}"
   )
   log "building the vLLM image: $IMAGE_TAG"
-  log "  base   : $BASE_IMAGE"
+  log "  base   : $BASE_IMAGE ($IMAGE_OS)"
   log "  rocm   : $TREE"
-  log "  venv   : $VENV_STACK -> $STACK_VENV"
+  log "  venv   : $VENV_STACK -> $STACK_VENV (relink=${IMAGE_VENV_RELINK:-0}, libedit-compat=${IMAGE_LIBEDIT_COMPAT:-0})"
   log "  gfx    : $GPU_TARGET (family $GPU_FAMILY)"
   log "  rccl   : $VLLM_RCCL_FIX (1=write multi-GPU compatibility defaults)"
 else
   log "building the runtime image: $IMAGE_TAG"
-  log "  base   : $BASE_IMAGE"
+  log "  base   : $BASE_IMAGE ($IMAGE_OS)"
   log "  rocm   : $TREE"
   log "  gfx    : $GPU_TARGET (family $GPU_FAMILY)"
 fi
 
+CONTEXT_ARGS=(--build-context wheelhouse="$CTX/wheelhouse")
+[ "$IMAGE_KIND" != vllm ] && CONTEXT_ARGS+=(--build-context "rocm-dist=$CTX/dist")
+
 run env DOCKER_BUILDKIT=1 docker build \
   --network host \
-  --build-context wheelhouse="$CTX/wheelhouse" \
+  "${CONTEXT_ARGS[@]}" \
   "${BUILD_ARGS[@]}" \
   -t "$IMAGE_TAG" \
   -f "$CTX/Dockerfile" \
