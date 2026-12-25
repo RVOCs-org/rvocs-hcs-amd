@@ -103,17 +103,17 @@ vim upstream/therock/...
 
 | 组件 | 基线（补丁作用于其上） | 补丁数 | 编号 |
 | --- | --- | --- | --- |
-| `therock` | upstream `therock-10.0` = `16adc4d8` | 7 | 1001–1007 |
-| `rocm-libraries` | `8d1ae90e`（therock-10.0 的 gitlink） | 1 | 2001 |
+| `therock` | upstream `therock-10.0` = `16adc4d8` | 9 | 1001–1009 |
+| `rocm-libraries` | `8d1ae90e`（therock-10.0 的 gitlink） | 3 | 2001–2003 |
 | `rocm-systems` | `6b0e43f3`（therock-10.0 的 gitlink） | 6 | 3001–3006 |
 | `composable-kernel` | — | 0 | — |
-| `pytorch` | `cf30153c4c`（release/2.13） | 3 | 5001–5003 |
-| `triton` | `5f3f125e8f`（v3.7.0） | 2 | 6001–6002 |
-| `vllm` | `98dff2a81d`（main, 2026-09-08） | 1 | 7001 |
+| `pytorch` | `0d62256a`（v2.12.0） | 1 | 5001 |
+| `triton` | `4cff872c`（v3.8.0） | 1 | 6001 |
+| `vllm` | `4bdc8a788`（v0.27.0） | 1 | 7001 |
 | `amd-llvm` | `9f8c0bcf`（补丁作者的父提交） | 1 | 8001 |
 | （镜像期） | — | 3 | `image/*.py` |
 
-合计 **21 个 .patch + 3 个镜像期 .py**，约 8.6 MB。
+合计 **22 个 .patch + 3 个镜像期 .py**，共 7.6M。
 
 各补丁的内容：
 
@@ -133,11 +133,8 @@ vim upstream/therock/...
 | 3004 | rocr blit SDMA 与 clr `Os::spinPause` 的可移植 pause |
 | 3005 | kpack 支持 RISCV64 ELF machine type 与重定位 |
 | 3006 | RCCL `init.cc` cpuid 守卫 + `xml.cc` `__riscv` topo 分支 |
-| 5001 | torch 的 riscv64/gfx1201 适配（csrc/aten/inductor 等，20 万行新增） |
-| 5002 | `cmake/Dependencies.cmake` 参数化 libroctx64 |
-| 5003 | ATen/c10/caffe2 的 HIP 后端源码补齐 |
-| 6001 | triton 依赖 LLVM 的 riscv module |
-| 6002 | triton 移植到 LLVM/MLIR 23（对齐 TheRock 10.0 的 amd-llvm） |
+| 5001 | torch v2.12.0 的 riscv64/gfx1201 适配（合并原 5001–5004：csrc/aten/inductor、libroctx64 参数化、HIP 后端源码补齐；剔除 submodule gitlink） |
+| 6001 | triton v3.8.0 的 riscv64 适配（合并原 6001–6002：LLVM riscv module、LLVM/MLIR 23 移植与 3 处 cmake 修复） |
 | 7001 | vLLM：HIP 目标改用 GNU ld(bfd)，规避 lld COMDAT 回归 |
 | 8001 | OMPT 设备追踪 hook 的弱符号 no-op 兜底 |
 

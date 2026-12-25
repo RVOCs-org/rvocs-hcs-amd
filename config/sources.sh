@@ -8,14 +8,14 @@
 #
 # The refs below are the BASELINE COMMITS of the patches and must match exactly
 # the base used when the patches were exported, otherwise git apply conflicts:
-#   pytorch     cf30153c4c  release/2.13 commit from 2026-09 (version.txt = 2.13.0a0)
-#   triton      5f3f125e8f  "[release 3.7] Release Triton to pypi" (= v3.7.0)
-#   vllm        98dff2a81d  = upstream tag v0.29.0 (2026-09-08). A plain git
-#                           checkout reports 0.1.dev1: vllm/version.py falls
-#                           back to that string when the generated
-#                           _version.py is absent; the built wheel reports
-#                           0.29.1.dev0+g98dff2a81.d20260914
-#   torchvision v0.28.0     no patches, pure upstream
+#   pytorch     0d62256a2b  tag v2.12.0 (version.txt = 2.12.0a0)
+#   triton      4cff872ced  tag v3.8.0
+#   vllm        4bdc8a788d  tag v0.27.0 -- the upstream baseline of the x86
+#                           rocm/vllm:..._vllm_0.27.0 image. scripts/wheels/
+#                           vllm.sh sets VLLM_VERSION_OVERRIDE from the tag so
+#                           the wheel reports 0.27.0 instead of the
+#                           setuptools-scm dev form 0.27.1.dev0+g4bdc8a788.d<date>
+#   torchvision v0.27.0     tag v0.27.0, no patches, pure upstream
 # ============================================================================
 
 declare -A SRC_URL=()
@@ -28,10 +28,10 @@ src_define() {
   SRC_REF["$1"]="$3"
 }
 
-src_define pytorch     https://github.com/pytorch/pytorch.git      cf30153c4c131c8164ee7798e5022d810682e2cb
-src_define torchvision https://github.com/pytorch/vision.git       v0.28.0
-src_define triton      https://github.com/triton-lang/triton.git    5f3f125e8f63c24613f1f73b937442864f263f94
-src_define vllm        https://github.com/vllm-project/vllm.git     98dff2a81d747d1dba01a47f939f48c3526d4206
+src_define pytorch     https://github.com/pytorch/pytorch.git      v2.12.0
+src_define torchvision https://github.com/pytorch/vision.git       v0.27.0
+src_define triton      https://github.com/triton-lang/triton.git    4cff872ced001ea92d9fcf05b3f6517e2b486d19
+src_define vllm        https://github.com/vllm-project/vllm.git     4bdc8a788d2e2ce9165d552b3d4d8b72604626bf
 
 # When changing the baseline:
 #   1) update the refs here (tag or commit)

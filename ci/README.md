@@ -22,11 +22,11 @@ ci/stage.sh build|wheels|image|verify --dry-run
   -> 正确解析为 scripts/build.sh --stage <x> --arch riscv64 --gpu r9700
      --image-kind vllm --image-tag rvocs-vllm-therock10.0-r9700-riscv64:sha-853f7453b5b3 --jobs 64
 ci/check-pins.sh                       -> fail=0 warn=1
-   pytorch cf30153c4c13 == local HEAD
-   torchvision v0.28.0 (tag)
-   triton 5f3f125e8f63 == local HEAD
-   vllm 98dff2a81d74 == local HEAD
-   patch.sh check -> PATCH_CHECK_OK (23 patches)
+   pytorch v2.12.0 (tag)
+   torchvision v0.27.0 (tag)
+   triton 4cff872ced00 == local HEAD
+   vllm 4bdc8a788d2e == local HEAD
+   patch.sh check -> PATCH_CHECK_OK (22 patches)
 ```
 
 `stage.sh` 的 stage key 由 `git HEAD + patches/docker/scripts 文件指纹 + 脚本自身 sha` 组成，

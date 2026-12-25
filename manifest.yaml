@@ -62,12 +62,13 @@ framework_sources:            # only needed with --wheel-mode source (riscv64)
     riscv64 source builds use the porting pins below (single branch).
 
 framework_versions:           # human-readable version of each framework_sources pin
-  pytorch: 2.13.0a0           # release/2.13 (version.txt)
-  torchvision: 0.28.0         # tag v0.28.0
-  triton: 3.7.0               # tag v3.7.0
-  vllm: 0.29.0                # tag v0.29.0 (the wheel built from that commit
-                              #   self-reports 0.29.1.dev0+g98dff2a81, a
-                              #   setuptools-scm artifact, not a release)
+  pytorch: 2.12.0a0           # tag v2.12.0 (version.txt = 2.12.0a0)
+  torchvision: 0.27.0         # tag v0.27.0
+  triton: 3.8.0               # tag v3.8.0 (commit 4cff872c)
+  vllm: 0.27.0                # tag v0.27.0 (commit 4bdc8a788); scripts/wheels/
+                              #   vllm.sh passes VLLM_VERSION_OVERRIDE from the
+                              #   tag so the wheel reports 0.27.0 rather than
+                              #   0.27.1.dev0+g4bdc8a788.d<date>
 
 images:
   kinds:
