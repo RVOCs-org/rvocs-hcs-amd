@@ -21,7 +21,7 @@
 
 ## 已验证构建中出现过的三类镜像期补丁
 
-来自参考实现（`stack/docker/riscv-gfx1201/patches/`），**尚未导入本仓库**：
+来自参考实现（`stack/docker/riscv-gfx1201/patches/`），已导入本仓库：
 
 | 补丁 | 解决的问题 |
 | --- | --- |

@@ -94,18 +94,18 @@ GPU_RUN=1 ./scripts/build.sh --stage verify
 
 ## 6. 补丁（已全部内置，无内网依赖）
 
-移植改动已全部以补丁形式入库（21 个 `.patch` + 3 个镜像期 `.py`，约 8.6 MB），
+移植改动已全部以补丁形式入库（22 个 `.patch` + 3 个镜像期 `.py`，共 7.6M），
 **不依赖内网 GitLab**：源码全部来自公开上游，补丁在 `--stage workdir` 阶段应用。
 
 | 组件 | 基线 | 补丁数 | 解决的问题 |
 | --- | --- | --- | --- |
-| `therock` | `16adc4d8`（therock-10.0） | 7 | sysdeps meson `--version-script`、hwloc config.guess、gfx1201 CMake、amdsmi 延迟构建、NVPTX |
-| `rocm-libraries` | `8d1ae90e` | 1 | hipSOLVER 的 LAPACK `RISCV64_GENERIC` 目标 |
+| `therock` | `16adc4d8`（therock-10.0） | 9 | sysdeps meson `--version-script`、hwloc config.guess、gfx1201 CMake、amdsmi 延迟构建、NVPTX |
+| `rocm-libraries` | `8d1ae90e` | 3 | hipSOLVER 的 LAPACK `RISCV64_GENERIC` 目标、miopen `-Werror`、rocWMMA OpenMP 路径 |
 | `rocm-systems` | `6b0e43f3` | 6 | v100 平台适配、rocr/clr 可移植 pause、kpack RISC-V ELF、RCCL cpuid 守卫 |
 | `amd-llvm` | `9f8c0bcf` | 1 | OMPT 设备追踪 hook 弱符号兜底 |
-| `pytorch` | `cf30153c4c` | 3 | riscv64/gfx1201 适配、libroctx64 参数化、HIP 后端源码 |
-| `triton` | `5f3f125e8f` | 2 | 依赖 LLVM riscv module、移植到 LLVM/MLIR 23 |
-| `vllm` | `98dff2a81d` | 1 | HIP 目标改用 GNU ld，规避 lld COMDAT 回归 |
+| `pytorch` | `0d62256a`（v2.12.0） | 1 | riscv64/gfx1201 适配、libroctx64 参数化、HIP 后端源码 |
+| `triton` | `4cff872c`（v3.8.0） | 1 | 依赖 LLVM riscv module、移植到 LLVM/MLIR 23 |
+| `vllm` | `4bdc8a788`（v0.27.0） | 1 | HIP 目标改用 GNU ld，规避 lld COMDAT 回归 |
 | （镜像期） | — | 3 | amdsmi 预热、vLLM ROCm 平台回退、torch 设备计数 |
 
 逐条说明见 [PATCHES.md](PATCHES.md) §7。构建参数上有两处 riscv64 专属默认（`03-build.sh` 自动处理）：
