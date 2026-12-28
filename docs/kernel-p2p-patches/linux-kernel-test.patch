@@ -1,0 +1,35 @@
+From: RVOCs <dev@rvocs.local>
+Subject: [PATCH] drm/amdkfd: don't abort topology setup when indirect links are unavailable
+
+On non-x86 platforms kfd_crat.c never emits CPU<->CPU IO-Link CRAT entries
+("IO link not available for non x86 platforms"), therefore
+kfd_create_indirect_link_prop() always returns -ENOMEM. The original
+`goto out` skipped the following "create p2p links" block as well, so
+p2p_links_count stayed 0 and every HSA_AMD_P2P direct link was lost, even
+when the peer GPUs sit behind the same PCIe switch (hardware supports it).
+
+Indirect links are optional topology metadata; direct P2P links do not
+depend on them. Downgrade the failure to a warning and continue.
+
+Verified on riscv64, 5x R9700 (gfx1201) behind a PEX890xx switch:
+12/12 same-switch directions CanAccessPeer=YES, 52.69 GB/s peer copy.
+---
+ drivers/gpu/drm/amd/amdkfd/kfd_topology.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/amdkfd/kfd_topology.c b/drivers/gpu/drm/amd/amdkfd/kfd_topology.c
+--- a/drivers/gpu/drm/amd/amdkfd/kfd_topology.c
++++ b/drivers/gpu/drm/amd/amdkfd/kfd_topology.c
+@@ -1576,8 +1576,10 @@ static int kfd_topology_add_device(struct kfd_dev *gpu)
+ 
+ 	/* create in-direct links */
+ 	ret = kfd_create_indirect_link_prop(new_dev, k);
+-	if (ret < 0)
+-		goto out;
++	if (ret < 0) {
++		pr_warn("kfd: indirect link creation failed (%d), continue with direct p2p\n", ret);
++		ret = 0;
++	}
+ 
+ 	/* create p2p links */
+ #if defined(CONFIG_HSA_AMD_P2P)
