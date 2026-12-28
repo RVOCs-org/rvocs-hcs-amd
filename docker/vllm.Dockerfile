@@ -59,7 +59,7 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         python3 python3-dev \
-        libnuma1 libedit2 libelf1 libdrm2 libpciaccess0 libzstd1 zlib1g \
+        libnuma1 numactl libedit2 libelf1 libdrm2 libpciaccess0 libzstd1 zlib1g \
         libgomp1 libtinfo6 ca-certificates libstdc++6 libopenblas0 \
         libblis4 libbsd0; \
     # libopenblas0: torch built against the host OpenBLAS (DT_NEEDED
