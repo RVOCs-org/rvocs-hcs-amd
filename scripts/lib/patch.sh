@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # ============================================================================
-# Patch engine (sourced by common.sh; content lives in patches/<arch>/)
+# Patch engine (sourced by common.sh; content lives under patches/<baseline>/<arch>/)
 #
-# Directory layout:
-#   patches/<arch>/components.map      component -> path (TheRock tree / src:<name> / .)
-#   patches/<arch>/<component>/series  ordered list (one .patch per line, # comments allowed)
-#   patches/<arch>/<component>/NNNN-*.patch
-#   patches/<arch>/image/*.py          python patches run at image build time (not via series)
+# Directory layout (patch tree is selected by the active baseline + target arch;
+# the patch tree is immutable per baseline and copied as a whole for a new one):
+#   patches/<baseline-id>/<arch>/components.map      component -> path (TheRock tree / src:<name> / .)
+#   patches/<baseline-id>/<arch>/<component>/series  ordered list (one .patch per line)
+#   patches/<baseline-id>/<arch>/<component>/NNNN-*.patch
+#   patches/<baseline-id>/<arch>/image/*.py          python patches run at image build time
+#   patches/<baseline-id>/<arch>/README.md
+#
+# Resolution: baseline profile patch_dir (explicit workspace-relative override)
+#             > patches/<baseline-id>/<arch>
 #
 # Semantics: same as git format-patch / quilt - git apply in series order.
 #           Patches already applied (git apply --check -R succeeds) are skipped,
@@ -17,7 +22,14 @@ PATCH_ROOT="${PATCH_ROOT:-}"   # evaluated lazily by patch_root()
 
 patch_root() {
   if [ -z "$PATCH_ROOT" ]; then
-    PATCH_ROOT="$REPO_ROOT/patches/$ARCH"
+    local base="${BASELINE:-${DEFAULT_BASELINE:-}}" arch="${ARCH:-riscv64}"
+    if [ -n "${BASELINE_PATCH_DIR:-}" ] && [ -d "$REPO_ROOT/$BASELINE_PATCH_DIR" ]; then
+      PATCH_ROOT="$REPO_ROOT/$BASELINE_PATCH_DIR"
+    elif [ -n "$base" ] && [ -d "$REPO_ROOT/patches/$base/$arch" ]; then
+      PATCH_ROOT="$REPO_ROOT/patches/$base/$arch"
+    else
+      die "patch tree not found for baseline '${base:-?}' arch '${arch:-?}' (expected: ${REPO_ROOT}/patches/${base:-<baseline-id>}/${arch:-<arch>})"
+    fi
   fi
   printf '%s' "$PATCH_ROOT"
 }
@@ -156,7 +168,7 @@ apply_component_series() { # apply_component_series <component> [--strict]
 apply_patch_series() { # apply_patch_series [--strict]
   local comp rc=0
   is_porting_branch || { log "no patches/ directory in this checkout (patch layer disabled), skipping patches"; return 0; }
-  log "applying patch series: patches/$ARCH"
+  log "applying patch series: ${PATCH_ROOT:-$REPO_ROOT/patches/$ARCH}"
   for comp in $(patch_components); do
     apply_component_series "$comp" "${1:-}" || rc=1
   done

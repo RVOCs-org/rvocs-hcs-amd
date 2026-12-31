@@ -17,28 +17,41 @@ ARG GFX_TARGET=gfx1201
 ARG GFX_FAMILY=gfx120X-all
 ARG ROCM_VERSION=unknown
 ARG TARGET_ARCH=unknown
+ARG RVOCS_VERSION=unknown
+ARG BUILD_KIT_VERSION=unknown
+ARG BUILD_HOST_OS=unknown
+ARG RVOCS_COMBO=unknown
+ARG RVOCS_BASELINE=unknown
+ARG RVOCS_IMAGE_OS=unknown
+ARG RVOCS_PLAN_FP=unknown
 ARG PYTHON_MODE=none
 ARG PYTHON_PACKAGES="torch torchvision torchaudio"
 ARG PYTHON_INDEX_URL=https://stable.repo.amd.com/rocm/whl-next/
 
 LABEL org.opencontainers.image.title="AMD ROCm runtime (rvocs-hcs-amd)" \
       org.opencontainers.image.description="ROCm userspace runtime built from TheRock for ${GFX_TARGET} (${GFX_FAMILY})" \
-      org.opencontainers.image.version="${ROCM_VERSION}" \
+      org.opencontainers.image.version="${RVOCS_VERSION}" \
+      org.rvocs.recipe="rvocs-hcs-amd" \
+      org.rvocs.arch="${TARGET_ARCH}" \
+      org.rvocs.baseline="${RVOCS_BASELINE}" \
+      org.rvocs.combo="${RVOCS_COMBO}" \
+      org.rvocs.distro-buildhost="${BUILD_HOST_OS}" \
+      org.rvocs.image-os="${RVOCS_IMAGE_OS}" \
+      org.rvocs.gpu="${GFX_TARGET}" \
+      org.rvocs.plan-fp="${RVOCS_PLAN_FP}" \
+      org.rvocs.upstream.rocm="${ROCM_VERSION}" \
+      org.rvocs.build.kit.version="${BUILD_KIT_VERSION}" \
+      amd.therock.rocm.version="${ROCM_VERSION}" \
       amd.therock.gfx="${GFX_TARGET}" \
       amd.therock.family="${GFX_FAMILY}" \
       amd.therock.arch="${TARGET_ARCH}"
 
 # ---------------------------------------------------------------------------
 # Runtime system dependencies (ROCm's own sysdeps are bundled privately, so
-# only a minimal set is needed here)
+# only a minimal set is needed). Installed by the image profile's fragment.
 # ---------------------------------------------------------------------------
-RUN set -eux; \
-    command -v apt-get >/dev/null 2>&1 || { echo "only apt-based base images are supported" >&2; exit 1; }; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
-        libelf1 libnuma1 libdrm2 libpciaccess0 libzstd1 zlib1g \
-        libxml2 libgomp1 libtinfo6 python3-minimal ca-certificates; \
-    rm -rf /var/lib/apt/lists/*
+COPY distro-install.sh /tmp/distro-install.sh
+RUN bash /tmp/distro-install.sh runtime
 
 # ---------------------------------------------------------------------------
 # ROCm userspace (including .kpack device code)

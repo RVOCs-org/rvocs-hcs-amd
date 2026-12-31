@@ -3,8 +3,8 @@
 # Framework-side source pins (RISC-V porting variant)
 #
 # Everything points at PUBLIC upstream; no internal GitLab is involved. Porting
-# changes live as patches under patches/riscv64/<component>/series (see
-# patches/riscv64/README.md).
+# changes live as patches under patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/<component>/series (see
+# patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/README.md).
 #
 # The refs below are the BASELINE COMMITS of the patches and must match exactly
 # the base used when the patches were exported, otherwise git apply conflicts:

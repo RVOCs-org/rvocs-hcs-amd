@@ -50,7 +50,7 @@ docker daemon 与 buildx、patchelf（kpack 拆包前置）、msgpack/zstandard�
 ### workdir
 
 - 校验子模块 HEAD 与 pin
-- 按 `patches/<arch>/<component>/series` 顺序 `git apply`（幂等）
+- 按 `patches/<baseline-id>/<arch>/<component>/series` 顺序 `git apply`（幂等）
 - 写 `work/env.sh`（人工调试用）与 `work/.baseline`
 
 ### build
@@ -109,7 +109,7 @@ dist/         ← dist/rocm 或 artifacts/install
 venv-torch/   ← work/venv-stack（vllm）
 wheelhouse/   ← work/wheelhouse
 benchmarks/   ← work/src/vllm/benchmarks（有则带）
-patches/      ← patches/<arch>/image/*.py（镜像构建期执行的 python 补丁）
+patches/      ← patches/<baseline-id>/<arch>/image/*.py（镜像构建期执行的 python 补丁）
 Dockerfile / entrypoint.sh
 ```
 

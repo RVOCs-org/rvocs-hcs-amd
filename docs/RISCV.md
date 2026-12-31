@@ -90,7 +90,7 @@ GPU_RUN=1 ./scripts/build.sh --stage verify
 | `scripts/riscv-gfx1201/s2_other_wheels.sh`（torchvision/vllm） | `scripts/wheels/{torchvision,vllm}.sh` |
 | `s2_venv_assemble.sh` | `scripts/04-wheels.sh` 的安装段 |
 | `s3_docker.sh` + `docker/riscv-gfx1201/Dockerfile` | `scripts/05-image.sh` + `docker/vllm.Dockerfile` |
-| `docker/riscv-gfx1201/patches/*.py` | `patches/riscv64/image/*.py`（待导入） |
+| `docker/riscv-gfx1201/patches/*.py` | `patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/image/*.py`（待导入） |
 
 ## 6. 补丁（已全部内置，无内网依赖）
 

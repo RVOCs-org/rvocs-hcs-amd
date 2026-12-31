@@ -77,3 +77,23 @@
 | 某个 RISC-V 补丁被上游合入 | 仍 `bump`，然后在 `patches/` 里删掉该补丁 |
 | 构建失败想排除本地因素 | `restore --force` + `clean --yes` 后重编 |
 | 需要固定给客户交付 | `tag` 一个 `baseline/<版本>` 快照 |
+
+## 7. 软件基线 id 与补丁目录（多基线）
+
+软件基线 profile 位于 `config/baseline/<baseline-id>.sh`，id 规则：
+
+```
+<therock-tag>-torch<X.Y>-triton<X.Y>-vllm<X.Y>
+例：therock-10.0-torch2.12-triton3.8-vllm0.27
+```
+
+- id **不可变**：任何会改变补丁适用性的组件版本变化都必须新增 baseline id；
+- profile 中的 `therock_ref/therock_pin` 与 gitlink 对应，`rocm_version`、
+  `torch_version/triton_version/vllm_version` 供矩阵展示，`arches` 限制该基线支持的架构，
+  `patch_dir` 可选覆盖补丁树位置；某个 builder 平台适配哪些 baseline 由
+  `config/combos.sh` 的 `supported_baselines` 声明（后续多基线时按实际适配情况逐个加入）；
+- 补丁树按基线与架构分层：`patches/<baseline-id>/<arch>/components.map`、
+  `<component>/series`、`image/*.py`；`patch_root()` 不再回退旧的 `patches/<arch>/`；
+- 新基线 = `cp -r patches/<old-baseline-id> patches/<new-baseline-id>` 后 rebase 补丁，
+  并新增 `config/baseline/<new-baseline-id>.sh`、用 `--baseline <new-id>` 验证。
+- 常用查看：`./scripts/build.sh --list-baselines`、`--list-combos`（platform × baseline）。

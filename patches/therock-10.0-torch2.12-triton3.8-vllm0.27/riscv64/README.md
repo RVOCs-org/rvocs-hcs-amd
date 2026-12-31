@@ -1,11 +1,11 @@
-# patches/riscv64 —— RISC-V 移植补丁层
+# patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64 —— RISC-V 移植补丁层
 
 本目录是 riscv64 移植层（单分支，随 master 维护）。目录缺失时 riscv64 相关步骤会显式报错。
 
 ## 结构
 
 ```
-patches/riscv64/
+patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/
 ├── components.map          # 组件 → 工作区路径 → 编号前缀
 ├── <component>/
 │   ├── series              # 有序列表（一行一个 patch 文件名）

@@ -42,8 +42,9 @@ PIP="${VENV_STACK}/bin/pip"
 
 ensure_venv() {
   if [ ! -x "$PY" ]; then
-    log "creating venv: $VENV_STACK"
-    run python3 -m venv "$VENV_STACK"
+    local py="${PYTHON_BIN:-python3}"
+    log "creating venv: $VENV_STACK (interpreter: $py)"
+    run "$py" -m venv "$VENV_STACK"
     run "$PIP" install -q -U pip
   fi
 }
@@ -119,6 +120,7 @@ build_one() { # build_one <stage>
   fi
   SRC_ROOT="$SRC_ROOT" DIST_DIR="$(rocm_tree)" VENV_STACK="$VENV_STACK" \
   WHEELHOUSE="$WHEELHOUSE" GPU_TARGET="$GPU_TARGET" ARCH="$ARCH" JOBS="$JOBS" \
+  TRITON_BUILD_PROTON="${TRITON_BUILD_PROTON:-ON}" \
     bash "$script" 2>&1 | tee -a "$LOG_DIR/wheels-${stage}.log"
   [ "${PIPESTATUS[0]}" = 0 ] || die "$stage build failed (see $LOG_DIR/wheels-${stage}.log)"
   printf '%s\n' "$fp" > "$stampf"
@@ -335,11 +337,18 @@ install_runtime_deps() {
     transformers cbor2 pycountry mistral_common || true
   # xgrammar has no riscv64 wheel on either index, so it is always a source
   # build; apache-tvm-ffi comes from RuyiRepo when that succeeded above.
+  # Distro-profile compilers (pip_cc/pip_cxx/pip_cxxflags) are injected here so a
+  # host compiler bug (e.g. GCC 16 -Werror=array-bounds on xgrammar) can be
+  # worked around without editing this script.
+  local pip_env=()
+  [ -n "${PIP_BUILD_CC:-}" ]       && pip_env+=(CC="$PIP_BUILD_CC")
+  [ -n "${PIP_BUILD_CXX:-}" ]      && pip_env+=(CXX="$PIP_BUILD_CXX")
+  [ -n "${PIP_BUILD_CXXFLAGS:-}" ] && pip_env+=(CXXFLAGS="$PIP_BUILD_CXXFLAGS ${CXXFLAGS:-}")
   if [ "${RUYI_PREINSTALL_OK:-0}" = 1 ]; then
-    run "$PIP" install --index-url "$idx" xgrammar \
+    run env ${pip_env[@]+"${pip_env[@]}"} "$PIP" install --index-url "$idx" xgrammar \
       || warn "xgrammar install failed -- vLLM import of parser/harmony will fail"
   else
-    run "$PIP" install --index-url "$idx" apache-tvm-ffi xgrammar \
+    run env ${pip_env[@]+"${pip_env[@]}"} "$PIP" install --index-url "$idx" apache-tvm-ffi xgrammar \
       || warn "xgrammar/tvm_ffi install failed -- vLLM import of parser/harmony will fail"
   fi
 }

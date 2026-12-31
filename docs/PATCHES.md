@@ -5,7 +5,7 @@
 ## 1. 设计
 
 ```
-patches/riscv64/
+patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/
 ├── components.map                 # 组件 → 路径 → 编号前缀
 ├── <component>/series             # 有序补丁列表（编译前应用）
 └── image/*.py                     # 镜像构建期执行的 python 补丁
@@ -20,7 +20,7 @@ patches/riscv64/
 - **不复制源码**：TheRock 工作区就是 `upstream/therock` 子模块本身，
   补丁生效后子模块显示 dirty —— 这是特性，正好可以用 `git diff` 捕获成补丁。
 - **两级补丁**：编译期用 `series`（.patch），运行期用 `image/*.py`
-  （在 `docker build` 时用镜像内 venv 解释器执行，见 `patches/riscv64/image/README.md`）。
+  （在 `docker build` 时用镜像内 venv 解释器执行，见 `patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/image/README.md`）。
 
 ## 2. 一条补丁的生命周期
 
@@ -40,7 +40,7 @@ patches/riscv64/
 ./scripts/tools/patch.sh check --verbose
 
 # 2) 尝试三方合并（会留下冲突标记，人工解决）
-git -C upstream/therock apply --3way patches/riscv64/therock/1001-xxx.patch || true
+git -C upstream/therock apply --3way patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/therock/1001-xxx.patch || true
 vim upstream/therock/...
 
 # 3) 解决后重新生成该补丁（覆盖原文件，编号不变）
@@ -93,7 +93,7 @@ vim upstream/therock/...
 1. `baseline.sh bump` 到包含该修复的 tag；
 2. 从 `series` 删除该行、`git rm` 补丁文件；
 3. `patch.sh check` 确认剩余补丁仍可用；
-4. 当 `patches/riscv64/` 全部清空时，可把 `RISCV-Porting` 的剩余内容（如果只有文档）
+4. 当 `patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/` 全部清空时，可把 `RISCV-Porting` 的剩余内容（如果只有文档）
    合并回 master，收敛分支。
 
 ## 7. 当前清单（已全部导入，不依赖内网 GitLab）
@@ -150,4 +150,4 @@ vim upstream/therock/...
 
 `patch.sh` 不管这一层：它们在 `docker build` 中由 `docker/vllm.Dockerfile` 执行，
 目录整体 COPY 到 `/opt/patches`，跑完即删。命名 `NNNN-描述.py`，必须幂等并自带断言。
-详见 [../patches/riscv64/image/README.md](../patches/riscv64/image/README.md)。
+详见 [../patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/image/README.md](../patches/therock-10.0-torch2.12-triton3.8-vllm0.27/riscv64/image/README.md)。

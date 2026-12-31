@@ -103,7 +103,10 @@ else
   warn "scripts/tools/patch.sh missing - falling back to per-file dry run"
   shopt -s globstar nullglob
   for p in "$ROOT"/patches/**/*.patch; do
-    rel="${p#"$ROOT"/patches/}"; comp="${rel%%/*}"
+    rel="${p#"$ROOT"/patches/}"
+    # Layout: patches/<baseline-id>/<arch>/<component>/<patch>; fall back to the
+    # legacy patches/<arch>/<component>/<patch> (component at field 2).
+    comp="$(awk -F/ '{print ($3 == "" ? $2 : $3)}' <<< "$rel")"
     target=""
     for cand in "$ROOT/upstream/$comp" "$ROOT/upstream/therock/$comp" "$ROOT/work/src/$comp"; do
       [ -d "$cand" ] && { target="$cand"; break; }

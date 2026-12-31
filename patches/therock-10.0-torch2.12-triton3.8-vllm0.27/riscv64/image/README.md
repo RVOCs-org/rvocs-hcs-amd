@@ -16,8 +16,8 @@
 
 | 机制 | 位置 | 生效时机 | 适用 |
 | --- | --- | --- | --- |
-| `patches/<arch>/<component>/series` | `.patch` | `--stage workdir`（编译前） | 改源码、编译期问题 |
-| `patches/<arch>/image/*.py` | `.py` | `docker build`（镜像层） | 改已安装包、运行时行为 |
+| `patches/<baseline-id>/<arch>/<component>/series` | `.patch` | `--stage workdir`（编译前） | 改源码、编译期问题 |
+| `patches/<baseline-id>/<arch>/image/*.py` | `.py` | `docker build`（镜像层） | 改已安装包、运行时行为 |
 
 ## 已验证构建中出现过的三类镜像期补丁
 

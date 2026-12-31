@@ -20,6 +20,23 @@ require_cmd curl
 # ===========================================================================
 # A. Source mode
 # ===========================================================================
+# Remove failed/partial submodule worktrees and their git module directories so
+# `git submodule update --init --depth 1` can restart from a clean state. A
+# clone interrupted mid-pack leaves gitlinks without valid HEADs, which makes
+# the shallow fallback fail with "Unable to find current revision".
+fetch_clean_broken_submodules() {
+  local tree="$1" p gd
+  ( cd "$tree" && git submodule deinit -f --all >/dev/null 2>&1 || true )
+  while read -r p; do
+    [ -n "$p" ] || continue
+    rm -rf "$tree/$p"
+  done < <(git -C "$tree" config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null | awk '{print $2}')
+  gd="$(cd "$tree" && git rev-parse --absolute-git-dir 2>/dev/null || true)"
+  if [ -n "$gd" ] && [ -d "$gd/modules" ]; then
+    rm -rf "$gd/modules"
+  fi
+}
+
 fetch_sources_mode() {
   [ -f "$REPO_ROOT/.gitmodules" ] || die "missing .gitmodules (incomplete repository)"
 
@@ -43,18 +60,32 @@ fetch_sources_mode() {
 
   # ---- build-time Python environment (TheRock's fetch/build tooling needs it) ----
   local venv="$WORK_DIR/venv"
+  local py="${PYTHON_BIN:-python3}"
+  local pip_timeout="${PIP_TIMEOUT:-60}"
+  local pip_retries="${PIP_RETRIES:-2}"
   if [ "$DRY_RUN" != 1 ]; then
     if [ ! -x "$venv/bin/python" ]; then
-      log "creating the build venv: $venv"
-      python3 -m venv "$venv"
-      "$venv/bin/pip" install -q -U pip
+      log "creating the build venv: $venv (interpreter: $py)"
+      "$py" -m venv "$venv"
+      "$venv/bin/pip" install -q --timeout "$pip_timeout" --retries "$pip_retries" -U pip
     fi
     if [ -f "$SRC_TREE/requirements.txt" ]; then
       log "installing TheRock python dependencies (requirements.txt)..."
-      "$venv/bin/pip" install -q -r "$SRC_TREE/requirements.txt"
+      # pytest-cmake is a test-only helper whose sdist declares `cmake<3.31` as a
+      # PEP 517 build dependency. There is no cmake wheel for riscv64, so pip
+      # would build CMake from source (fetching from cmake.org, often blocked).
+      # Build it without isolation after preinstalling its real build needs, then
+      # let the normal requirements pass install everything else.
+      pcmake_req="$(grep -E '^[[:space:]]*pytest-cmake([<>=!~ ;]|$)' "$SRC_TREE/requirements.txt" | head -1 | sed 's/[[:space:]]*#.*//' || true)"
+      if [ -n "$pcmake_req" ] && ! "$venv/bin/pip" show pytest-cmake >/dev/null 2>&1; then
+        log "preinstalling pytest-cmake build requirements (avoids cmake-from-source sdist build)..."
+        "$venv/bin/pip" install -q --timeout "$pip_timeout" --retries "$pip_retries" hatchling pytest
+        "$venv/bin/pip" install -q --no-build-isolation --timeout "$pip_timeout" --retries "$pip_retries" "$pcmake_req"
+      fi
+      "$venv/bin/pip" install -q --timeout "$pip_timeout" --retries "$pip_retries" -r "$SRC_TREE/requirements.txt"
     fi
   else
-    printf '  [dry-run] python3 -m venv %s && pip install -r %s/requirements.txt\n' "$venv" "$SRC_TREE"
+    printf '  [dry-run] %s -m venv %s && pip install -r %s/requirements.txt\n' "$py" "$venv" "$SRC_TREE"
   fi
 
   # ---- component sources (TheRock's own submodules plus upstream patches) ----
@@ -74,22 +105,29 @@ fetch_sources_mode() {
     run git -C "$SRC_TREE" config lfs.fetchexclude "*" 2>/dev/null || true
   fi
   export GIT_LFS_SKIP_SMUDGE=1
+  local fetch_jobs="${FETCH_JOBS:-16}"
+  local fetch_depth="${FETCH_DEPTH:-1}"
+  local fetch_args=(--jobs "$fetch_jobs")
+  case "$fetch_depth" in
+    ""|0|full|no|none) ;;
+    *) fetch_args+=(--depth "$fetch_depth") ;;
+  esac
 
-  log "fetching TheRock component sources (fetch_sources.py, about 30GB on first run)..."
+  log "fetching TheRock component sources (fetch_sources.py, jobs=$fetch_jobs depth=${fetch_depth:-full}, about 30GB on first run)..."
   if [ "$DRY_RUN" = 1 ]; then
-    printf '  [dry-run] cd %s && %s ./build_tools/fetch_sources.py\n' "$SRC_TREE" "$venv/bin/python"
+    printf '  [dry-run] cd %s && %s ./build_tools/fetch_sources.py %s\n' "$SRC_TREE" "$venv/bin/python" "${fetch_args[*]}"
   else
-    if ! ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py ); then
-      # Known issue: gh-proxy truncates large repositories (the full rocm-libraries
-      # pack is around 9 GB) mid-transfer; git reports "did not receive expected
-      # object / invalid index-pack output" and clones cannot be resumed. Fallback:
-      # shallow-clone those submodules (--depth 1); the build only needs the pinned
-      # commit to exist.
-      warn "fetch_sources.py failed (truncation of large packs is a known issue) -> falling back to shallow clones"
-      ( cd "$SRC_TREE" && git submodule update --init --depth 1 --recursive ) \
-        || die "shallow-clone fallback failed (network?)"
-      ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py ) \
-        || die "fetch_sources.py failed a second time"
+    if ! ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py "${fetch_args[@]}" ); then
+      # Known issue: mirrors truncate large packs mid-transfer; git reports
+      # "did not receive expected object / invalid index-pack output" and clones
+      # cannot be resumed. Clean the partial submodule state (otherwise the
+      # retry fails with "Unable to find current revision") and retry shallow.
+      warn "fetch_sources.py failed (large packs may be truncated on mirrors) -> cleaning partial submodules and retrying shallow"
+      fetch_clean_broken_submodules "$SRC_TREE"
+      ( cd "$SRC_TREE" && git submodule update --init --depth 1 --recursive --jobs "$fetch_jobs" ) \
+        || die "shallow-clone fallback failed (network? try FETCH_JOBS=4, a local mirror, or FETCH_DEPTH=full)"
+      ( cd "$SRC_TREE" && "$venv/bin/python" ./build_tools/fetch_sources.py "${fetch_args[@]}" ) \
+        || die "fetch_sources.py failed after shallow cleanup/retry"
     fi
     echo "$pin" > "$stamp"
   fi

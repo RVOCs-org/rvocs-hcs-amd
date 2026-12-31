@@ -36,6 +36,8 @@
 #   IMAGE_TAG       default rvocs-vllm-therock10.0-r9700-riscv64:ci-<MM-DD-hh-mm>-<sha12>
 #   ARCH/GPU/KIND/  forwarded to build.sh as --arch/--gpu/--image-kind/--wheel-mode
 #   WHEEL_MODE
+#   DISTRO/IMAGE_OS/BASELINE/COMBO  dimension overrides, inherited by build.sh
+#                   (and by the plan query that derives the marker key)
 #
 # Exit codes: 0 ok/skip, 1 stage failed, 2 guard refused, 3 bad usage
 # ---------------------------------------------------------------------------
@@ -102,19 +104,26 @@ mkdir -p "$STATE" "$LOGD" "$ALERT_DIR"
 # shellcheck source=lib/inputs.sh
 source "$(dirname "$0")/lib/inputs.sh"
 
+# Ask the build pipeline for the plan fingerprint (single source of truth for
+# distro/toolchain/arch/baseline identity) and derive the stage key with the
+# same stage_key_of() implementation 03-build.sh uses.
+PLAN_FP="$(cd "$ROOT" && ./scripts/build.sh --show-plan --arch "$ARCH" --gpu "$GPU" \
+  --image-kind "$KIND" --wheel-mode "$WHEEL_MODE" --print plan-fp 2>/dev/null || true)"
+[ -n "$PLAN_FP" ] || die "cannot resolve the build plan (scripts/build.sh --show-plan failed; check DISTRO/COMBO/profile)" 1
 _key() {
-  local fp
-  fp="$(stage_fp "$ROOT" "$STAGE" "$ROOT/upstream/therock")"
-  printf '%s' "${fp}-${ARCH}-${GPU}-${KIND}-${WHEEL_MODE}" | sha256sum | cut -c1-16
+  stage_key_of "$ROOT" "$STAGE" "$PLAN_FP" "$ROOT/upstream/therock"
 }
 KEY="$(_key)"
 HEAD_SHORT="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo nogit)"
 MARKER="$STATE/$STAGE.$KEY"
-# Local build-time image name: <repo>:ci-<MM-DD-hh-mm>,
-#   e.g. rvocs-vllm-therock10.0-r9700-riscv64:ci-12-02-11-02
-# (lowercase: valid both as a tag and, if needed, as a repository name)
+# Local build-time image name: <image-repo>:ci-<MM-DD-hh-mm>, e.g.
+#   rvocs-vllm-therock-r9700-riscv64:ci-12-02-11-02
+# (image repo comes from the plan, so naming rules stay in one place).
+IMG_REPO="$("$ROOT/scripts/build.sh" --show-plan --arch "$ARCH" --gpu "$GPU" \
+  --image-kind "$KIND" --wheel-mode "$WHEEL_MODE" --print image-repo 2>/dev/null || true)"
+[ -n "$IMG_REPO" ] || IMG_REPO="rvocs-vllm-therock-r9700-${ARCH}"
 # The registry-side name (<registry>/<repo>:ci-<MM-DD-hh-mm>|sha-<12>) is applied at push time.
-TAG="${IMAGE_TAG_ARG:-${IMAGE_TAG:-rvocs-vllm-therock10.0-r9700-riscv64:ci-$(date +%m-%d-%H-%M)}}"
+TAG="${IMAGE_TAG_ARG:-${IMAGE_TAG:-${IMG_REPO}:ci-$(date +%m-%d-%H-%M)}}"
 
 # ------------------------------------------------------------------ resume --
 if [ "$STAGE" != "verify" ] && [ "$FORCE" != 1 ] && [ -f "$MARKER" ]; then

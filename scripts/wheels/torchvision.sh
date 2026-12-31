@@ -52,7 +52,7 @@ export MAX_JOBS="${JOBS:-32}"
 #
 # Therefore the CPU branch below also strips dist from PATH.
 # ROCm build by default: see the module docstring in git history / README.
-# torch 2.13's _find_rocm_home() falls back to /opt/rocm whenever that path
+# torch's _find_rocm_home() falls back to /opt/rocm whenever that path
 # exists, so on hosts with a system ROCm the CPU-only variant cannot actually
 # be selected (IS_ROCM ends up True with the WRONG ROCm). Building against
 # $DIST_DIR is deterministic on every host and gives the wheel thrust/hipcube
